@@ -4,8 +4,8 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <atomic>
+#include <memory>
 #include <utility>
-#include <vector>
 
 /// WAV/AIFF サンプルのロード・再生を管理する共通クラス。
 /// Direct / Click の Sample モードで共有する。
@@ -58,19 +58,20 @@ public:
   // ── メタ情報 ──
   double sampleRate() const noexcept { return sampleSampleRate_; }
   double durationSec() const noexcept { return durationSec_.load(); }
-  bool copyThumbnail(std::vector<float> &outMin,
-                     std::vector<float> &outMax) const noexcept;
+
+  /// 波形プレビュー用: ロード済みサンプル（常に 2ch、未ロード時は nullptr）。
+  /// 中身は不変で、差し替え・解放後も保持している間は有効。
+  /// メッセージスレッドから呼ぶこと。
+  std::shared_ptr<const juce::AudioBuffer<float>> sourceBuffer() const {
+    return buffer_;
+  }
 
 private:
   juce::AudioFormatManager formatManager_;
   juce::SpinLock sampleLock_;
-  juce::AudioBuffer<float> buffer_;
+  std::shared_ptr<const juce::AudioBuffer<float>> buffer_;
   std::atomic<bool> loaded_{false};
   double sampleSampleRate_{44100.0};
   double playheadSamples_{0.0};
-
-  // 波形サムネイル（メッセージスレッド専用）
-  std::vector<float> thumbMin_;
-  std::vector<float> thumbMax_;
   std::atomic<double> durationSec_{0.0};
 };

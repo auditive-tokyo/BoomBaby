@@ -1,6 +1,5 @@
 // DirectParams.cpp
 // Direct panel UI setup / layout
-#include "../DSP/Saturator.h"
 #include "../ParamIDs.h"
 #include "../PluginEditor.h"
 #include "InfoBoxText.h"
@@ -69,9 +68,7 @@ void BoomBabyAudioProcessorEditor::setupDirectParams() {
   directUI.sample.loadButton.setOnClear([this] {
     processorRef.directEngine().sampler().unloadSample();
     directUI.sample.loadedFilePath.clear();
-    directUI.sample.thumbMin.clear();
-    directUI.sample.thumbMax.clear();
-    directUI.sample.thumbDurSec = 0.0;
+    directUI.sample.preview.clear();
     directUI.sample.loadButton.setButtonText("Drop or Click to Load");
     directUI.sample.loadButton.setTooltip({});
     directUI.sample.loadButton.setHasFile(false);
@@ -518,54 +515,32 @@ void BoomBabyAudioProcessorEditor::onSampleFileChosen(const juce::File &file) {
       "directSamplePath", directUI.sample.loadedFilePath, nullptr);
   processorRef.directEngine().sampler().loadSample(file);
 
-  // サムネイルデータをメンバーに保存してプロバイダーを登録
-  if (!processorRef.directEngine().sampler().copyThumbnail(
-          directUI.sample.thumbMin, directUI.sample.thumbMax))
+  // プレビューの元サンプルを差し替えてプロバイダーを登録
+  const auto &sampler = processorRef.directEngine().sampler();
+  if (!sampler.isLoaded())
     return;
-  directUI.sample.thumbDurSec =
-      processorRef.directEngine().sampler().durationSec();
+  directUI.sample.preview.setSource(sampler.sourceBuffer(),
+                                    sampler.sampleRate());
   refreshDirectProvider();
 }
 
 void BoomBabyAudioProcessorEditor::refreshDirectProvider() {
-  if (directUI.sample.thumbMin.empty() || directUI.sample.thumbDurSec <= 0.0)
+  if (!directUI.sample.preview.hasSource())
     return;
 
-  // Pitch (semitones) → 再生速度倍率
-  const auto semitones = static_cast<float>(directUI.pitch.slider.getValue());
-  const float speedRatio = std::pow(2.0f, semitones / 12.0f);
-  const double durSec =
-      directUI.sample.thumbDurSec / static_cast<double>(speedRatio);
+  const auto decayMs = static_cast<float>(directUI.decay.slider.getValue());
+  const auto wave = directUI.sample.preview.get(
+      {WaveformUtils::readChainSettings(directUI.hpf, directUI.lpf,
+                                        directUI.saturator),
+       previewSampleRate(),
+       static_cast<float>(directUI.pitch.slider.getValue()), decayMs});
 
-  // LUT 期間 (ms) + Amp (0、2.0)
-  const auto ampDurMs = static_cast<float>(directUI.decay.slider.getValue());
-  const float ampScale =
-      static_cast<float>(directUI.amp.slider.getValue()) / 100.0f;
-
-  // Drive + ClipType を thumb min/max に適用
-  const auto driveDb =
-      static_cast<float>(directUI.saturator.driveSlider.getValue());
-  const int clipType = directUI.saturator.clipType.getSelected();
-  const std::size_t n = directUI.sample.thumbMin.size();
-  auto minPtr = std::make_shared<std::vector<float>>(n);
-  auto maxPtr = std::make_shared<std::vector<float>>(n);
-  for (std::size_t i = 0; i < n; ++i) {
-    (*minPtr)[i] =
-        Saturator::process(directUI.sample.thumbMin[i], driveDb, clipType);
-    (*maxPtr)[i] =
-        Saturator::process(directUI.sample.thumbMax[i], driveDb, clipType);
-  }
-
-  // HPF / LPF を thumb データに適用（DSP: Saturator → HPF → LPF の順）
-  {
-    const double rawSr = processorRef.getSampleRate();
-    const float sr = rawSr > 0.0 ? static_cast<float>(rawSr) : 44100.0f;
-    applyDirectFilters(directUI.hpf, directUI.lpf, sr, *minPtr, *maxPtr);
-  }
-
+  // Amp（ノブ / エンベロープ）は描画側で掛ける
   envelopeCurveEditor.setDirectProvider(
-      [minPtr, maxPtr, durSec, ampDurMs, ampScale](float timeSec) {
-        return WaveformUtils::computeLutPreview(*minPtr, *maxPtr, durSec,
-                                                ampDurMs, ampScale, timeSec);
+      [wave, decayMs](float startSec, float endSec) {
+        const auto [mn, mx] = wave->range(startSec, endSec);
+        const float fade =
+            WaveformUtils::fadeOutGain(startSec * 1000.0f, decayMs);
+        return std::pair{mn * fade, mx * fade};
       });
 }

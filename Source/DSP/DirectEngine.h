@@ -34,7 +34,7 @@ public:
                          std::span<const float> inputR, int numSamples,
                          double sampleRate);
 
-  /// 内部 SamplePlayer への参照（UI からのロード / サムネイル取得用）
+  /// 内部 SamplePlayer への参照（UI からのロード / 波形プレビュー用）
   SamplePlayer &sampler() noexcept { return sampler_; }
   const SamplePlayer &sampler() const noexcept { return sampler_; }
 

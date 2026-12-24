@@ -35,10 +35,13 @@ public:
   /// 波形プレビュー用: Mix 値を設定（-1.0〜+1.0）
   void setPreviewMix(float mix);
 
+  /// 区間 [startSec, endSec] の {min, max} を返す関数
+  using WaveRangeFn = std::function<std::pair<float, float>(float, float)>;
+
   /// Direct チャンネル波形オーバーレイ用プロバイダーを設定。
-  /// fn(timeSec) → {min, max}（-1、1）の波形値を返すラムダ。
+  /// fn(startSec, endSec) → その区間の波形の {min, max} を返すラムダ。
   /// nullptr を渡すとオーバーレイを無効化。
-  void setDirectProvider(std::function<std::pair<float, float>(float)> fn);
+  void setDirectProvider(WaveRangeFn fn);
 
   /// リアルタイム入力波形データを設定（Direct パススルーモード用、UI
   /// スレッドから呼ぶ） pixels: コンポーネント幅分の {min, max} ペア配列。
@@ -48,10 +51,9 @@ public:
   void setUseRealtimeInput(bool use) noexcept;
 
   /// Click 波形オーバーレイ用プロバイダーを設定。
-  /// fn(timeSec) → {min, max}（-1〜1）の波形値を返すラムダ。
+  /// fn(startSec, endSec) → その区間の波形の {min, max} を返すラムダ。
   /// nullptr を渡すとオーバーレイを無効化。
-  void
-  setClickPreviewProvider(std::function<std::pair<float, float>(float)> fn);
+  void setClickPreviewProvider(WaveRangeFn fn);
 
   /// Click Sample Decay 期間を設定（5msフェードアウトの基準）
   void setClickDecayMs(float ms);
@@ -183,7 +185,7 @@ private:
 
   // ── Click プレビュー状態 ──
   struct ClickPreview {
-    std::function<std::pair<float, float>(float)> sampleFn;
+    WaveRangeFn sampleFn;
     float decayMs = 300.0f;
     std::function<float(float)> noiseEnvFn;
   };
@@ -191,7 +193,7 @@ private:
 
   // ── Direct プレビュー状態 ──
   struct DirectPreview {
-    std::function<std::pair<float, float>(float)> fn;
+    WaveRangeFn fn;
     std::vector<std::pair<float, float>>
         realtimePixels; ///< リアルタイム per-pixel {min,max}
     bool useRealtime = false;

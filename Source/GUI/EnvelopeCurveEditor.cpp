@@ -268,8 +268,7 @@ void EnvelopeCurveEditor::PaintHelper::waveform(const EnvelopeCurveEditor &e,
   g.drawHorizontalLine(static_cast<int>(centreY), 0.0f, c.w);
 }
 
-void EnvelopeCurveEditor::setDirectProvider(
-    std::function<std::pair<float, float>(float)> fn) {
+void EnvelopeCurveEditor::setDirectProvider(WaveRangeFn fn) {
   directPreview_.fn = std::move(fn);
   repaint();
 }
@@ -316,8 +315,7 @@ void EnvelopeCurveEditor::setChannelSoloed(Channel ch, bool soloed) {
   repaint();
 }
 
-void EnvelopeCurveEditor::setClickPreviewProvider(
-    std::function<std::pair<float, float>(float)> fn) {
+void EnvelopeCurveEditor::setClickPreviewProvider(WaveRangeFn fn) {
   clickPreview_.noiseEnvFn = nullptr;
   clickPreview_.sampleFn = std::move(fn);
   repaint();
@@ -391,7 +389,8 @@ void EnvelopeCurveEditor::PaintHelper::directWaveform(
         return e.directPreview_.realtimePixels[static_cast<std::size_t>(i)];
       return {0.0f, 0.0f};
     }
-    return e.directPreview_.fn(static_cast<float>(i) * dtSec);
+    return e.directPreview_.fn(static_cast<float>(i) * dtSec,
+                               static_cast<float>(i + 1) * dtSec);
   };
 
   auto getAmpMul = [hasDirectAmpEnv, &directAmpEnv](float timeMs) {
@@ -507,7 +506,8 @@ void EnvelopeCurveEditor::PaintHelper::clickSampleWave(
   juce::Path botLine;
 
   auto getSample = [&e, dtSec](int i) {
-    return e.clickPreview_.sampleFn(static_cast<float>(i) * dtSec);
+    return e.clickPreview_.sampleFn(static_cast<float>(i) * dtSec,
+                                    static_cast<float>(i + 1) * dtSec);
   };
   buildStereoWavePaths(fillPath, topLine, botLine, c, centreY, getSample,
                        getAmpMul);

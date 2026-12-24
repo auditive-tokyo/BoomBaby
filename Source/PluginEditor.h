@@ -8,6 +8,7 @@
 #include "GUI/MasterFader.h"
 #include "GUI/PanelComponent.h"
 #include "GUI/PresetBar.h"
+#include "GUI/WaveformUtils.h"
 #include "PluginProcessor.h"
 
 #include <array>
@@ -58,7 +59,8 @@ private:
   void timerCallback() override;
   static constexpr int kWaveDisplayCapacity = 192000; // ~1sec @ 192kHz
   struct WaveDisplayState {
-    std::vector<float> buf;
+    std::vector<float> buf; // Drive / HPF / LPF 適用済みのモノ入力
+    WaveformUtils::FilterChain chain;
     int pos = 0;    // 次の書き込み位置
     int filled = 0; // 実際に充填されたサンプル数
     int lastSeenStateVersion = 0; // DAW Undo/Redo 検出用
@@ -76,6 +78,8 @@ private:
   void onDirectModeChanged();
   void onSampleFileChosen(const juce::File &file);
   void refreshDirectProvider();
+  /// プレビュー計算に使うサンプルレート（未確定時は 44.1kHz）
+  double previewSampleRate() const;
   void onClickSampleFileChosen(const juce::File &file);
   void refreshClickSampleProvider();
   void applyClickMode(int modeId);
@@ -215,9 +219,7 @@ private:
       UIConstants::SampleDropButton loadButton{"Drop or Click to Load"};
       juce::String loadedFilePath;
       std::unique_ptr<juce::FileChooser> fileChooser;
-      std::vector<float> thumbMin;
-      std::vector<float> thumbMax;
-      double thumbDurSec = 0.0;
+      WaveformUtils::SamplePreview preview;
       KnobUI pitch;
       KnobUI amp; ///< 0〜200% 振幅スケーラー（Sub の Amp と同等）
       KnobUI decay; ///< Noiseモードの Decay と完全別管理（初期値 = Sub length）
@@ -260,9 +262,7 @@ private:
       UIConstants::SampleDropButton loadButton{"Drop or Click to Load"};
       juce::String loadedFilePath;
       std::unique_ptr<juce::FileChooser> fileChooser;
-      std::vector<float> thumbMin;
-      std::vector<float> thumbMax;
-      double thumbDurSec = 0.0;
+      WaveformUtils::SamplePreview preview;
     };
     SampleData sample; // 3
     // ── 上段ノブ ──

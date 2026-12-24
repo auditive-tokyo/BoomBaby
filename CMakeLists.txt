@@ -156,6 +156,7 @@ target_sources(BoomBabyTests PRIVATE
     Tests/TestTransientDetector.cpp
     Tests/TestPluginProcessor.cpp
     Tests/TestEnvelopeData.cpp
+    Tests/TestWaveformUtils.cpp
 )
 target_compile_definitions(BoomBabyTests PRIVATE
     JUCE_USE_CURL=0

@@ -1,5 +1,4 @@
 #include "PluginEditor.h"
-#include "DSP/Saturator.h"
 #include "GUI/ClickModeStateUtils.h"
 #include "GUI/InfoBoxText.h"
 #include "GUI/LutBaker.h"
@@ -76,6 +75,11 @@ void BoomBabyAudioProcessorEditor::setupPanelRouting(
     syncParam(ParamIDs::directGain,
               static_cast<float>(directPanel.getFader().getValue()));
   };
+}
+
+double BoomBabyAudioProcessorEditor::previewSampleRate() const {
+  const double sr = processorRef.getSampleRate();
+  return sr > 0.0 ? sr : 44100.0;
 }
 
 // ────────────────────────────────────────────────────
@@ -362,7 +366,7 @@ BoomBabyAudioProcessorEditor::BoomBabyAudioProcessorEditor(
   setupPanelRouting(p);
   setupEnvelopeCurveEditor();
   setupClickParams();
-  // repaintOrRefreshFn: Noise → 再描画、Sample → サムネイル更新
+  // repaintOrRefreshFn: Noise → 再描画、Sample → プレビュー更新
   clickUI.repaintOrRefreshFn = [this] {
     if (clickUI.modeCombo.getSelectedId() ==
         std::to_underlying(ClickUI::Mode::Sample))
@@ -395,6 +399,7 @@ BoomBabyAudioProcessorEditor::BoomBabyAudioProcessorEditor(
 
   // 入力波形 Timer 開始（30fps）
   waveDisplay_.buf.assign(static_cast<std::size_t>(kWaveDisplayCapacity), 0.0f);
+  waveDisplay_.chain.prepare(previewSampleRate());
 
   // APVTS 状態から UI ウィジェットを復元（DAW が保存した値を反映）
   syncUIFromState();
@@ -730,8 +735,8 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
   // Drive/HPF/LPF 等の変更が Undo されても onValueChange が発火しないため、
   // ここで波形プレビューを更新する。
   // - Noise: repaint だけで OK（provider が live slider 値を参照）
-  // - Sample: サムネイルに drive/filter をベイクし直す必要あり
-  //   （サンプル未ロード時は早期 return するためコスト無し）
+  // - Sample: 設定が変わっていれば drive/filter を適用し直す
+  //   （未変更・サンプル未ロード時は再計算しない）
   clickUI.repaintOrRefreshFn();
   refreshDirectProvider();
 
@@ -902,8 +907,7 @@ void BoomBabyAudioProcessorEditor::loadEnvelopesFromState() {
     directUI.sample.loadedFilePath = {};
     directUI.sample.loadButton.setButtonText("Drop or Click to Load");
     directUI.sample.loadButton.setHasFile(false);
-    directUI.sample.thumbMin.clear();
-    directUI.sample.thumbMax.clear();
+    directUI.sample.preview.clear();
     envelopeCurveEditor.setDirectProvider(nullptr);
   }
 
@@ -916,8 +920,7 @@ void BoomBabyAudioProcessorEditor::loadEnvelopesFromState() {
     clickUI.sample.loadedFilePath = {};
     clickUI.sample.loadButton.setButtonText("Drop or Click to Load");
     clickUI.sample.loadButton.setHasFile(false);
-    clickUI.sample.thumbMin.clear();
-    clickUI.sample.thumbMax.clear();
+    clickUI.sample.preview.clear();
     envelopeCurveEditor.setClickPreviewProvider(nullptr);
   }
 
@@ -976,7 +979,8 @@ void BoomBabyAudioProcessorEditor::timerCallback() {
     return;
   }
 
-  // FIFO から利用可能なサンプルをローリング表示バッファに追記
+  // FIFO から利用可能なサンプルを、DSP と同じフィルタに通しながら
+  // ローリング表示バッファに追記
   auto &fifo = processorRef.inputMonitor().fifo();
   const auto &src = processorRef.inputMonitor().data();
   if (const int avail = fifo.getNumReady(); avail > 0) {
@@ -986,9 +990,17 @@ void BoomBabyAudioProcessorEditor::timerCallback() {
     int sz2;
     fifo.prepareToRead(avail, s1, sz1, s2, sz2);
     const int cap = kWaveDisplayCapacity;
+    auto &chain = waveDisplay_.chain;
+    if (const double sr = previewSampleRate();
+        !juce::exactlyEqual(sr, chain.sampleRate()))
+      chain.prepare(sr);
+    chain.setSettings(WaveformUtils::readChainSettings(
+        directUI.hpf, directUI.lpf, directUI.saturator));
     auto writeToRing = [&](std::span<const float> data) {
       for (const float s : data) {
-        waveDisplay_.buf[static_cast<std::size_t>(waveDisplay_.pos)] = s;
+        // 無音は DSP（renderPassthrough）と同じくフィルタを通さず 0 とする
+        waveDisplay_.buf[static_cast<std::size_t>(waveDisplay_.pos)] =
+            s == 0.0f ? 0.0f : chain.process(0, s);
         waveDisplay_.pos = (waveDisplay_.pos + 1) % cap;
         waveDisplay_.filled = std::min(waveDisplay_.filled + 1, cap);
       }
@@ -1028,29 +1040,6 @@ void BoomBabyAudioProcessorEditor::timerCallback() {
     }
     pixels[static_cast<std::size_t>(px)] = {mn, mx};
   }
-
-  // Drive + ClipType をピクセル min/max に適用（Saturator は単調関数）
-  const auto driveDb =
-      static_cast<float>(directUI.saturator.driveSlider.getValue());
-  const int clipType = directUI.saturator.clipType.getSelected();
-  const auto nPx = static_cast<std::size_t>(w);
-  std::vector<float> pxMin(nPx);
-  std::vector<float> pxMax(nPx);
-  for (std::size_t i = 0; i < nPx; ++i) {
-    pxMin[i] = Saturator::process(pixels[i].first, driveDb, clipType);
-    pxMax[i] = Saturator::process(pixels[i].second, driveDb, clipType);
-  }
-
-  // HPF / LPF をピクセルデータに適用
-  {
-    const double rawSr = processorRef.getSampleRate();
-    const float sr = rawSr > 0.0 ? static_cast<float>(rawSr) : 44100.0f;
-    applyDirectFilters(directUI.hpf, directUI.lpf, sr, pxMin, pxMax);
-  }
-
-  // 処理済みデータをピクセルに戻す
-  for (std::size_t i = 0; i < nPx; ++i)
-    pixels[i] = {pxMin[i], pxMax[i]};
 
   envelopeCurveEditor.setRealtimePixels(std::move(pixels));
   envelopeCurveEditor.setUseRealtimeInput(true);

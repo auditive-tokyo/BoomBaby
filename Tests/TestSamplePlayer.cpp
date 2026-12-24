@@ -144,33 +144,31 @@ TEST_CASE("SamplePlayer: stereo file is stored as 2ch", "[sample_player]") {
   file.deleteFile();
 }
 
-// ─── copyThumbnail ──────────────────────────────────────────────
+// ─── sourceBuffer ───────────────────────────────────────────────
 
-// 未ロード時 copyThumbnail が false を返すことを確認する
-TEST_CASE("SamplePlayer: copyThumbnail returns false when not loaded",
+// 未ロード時 sourceBuffer が nullptr を返すことを確認する
+TEST_CASE("SamplePlayer: sourceBuffer is null when not loaded",
           "[sample_player]") {
   auto sp = makePrepared();
-  std::vector<float> mn;
-  std::vector<float> mx;
-  REQUIRE_FALSE(sp->copyThumbnail(mn, mx));
+  REQUIRE(sp->sourceBuffer() == nullptr);
 }
 
-// ロード後 copyThumbnail が 512 ビンのサムネイルを返すことを確認する
-TEST_CASE("SamplePlayer: copyThumbnail returns 512-bin data after load",
-          "[sample_player]") {
+// ロード後は 2ch の実サンプルを返し、unload 後も保持中は有効なことを確認する
+TEST_CASE("SamplePlayer: sourceBuffer outlives unload", "[sample_player]") {
   auto sp = makePrepared();
   auto file = writeTestWav(4096);
   sp->loadSample(file);
 
-  std::vector<float> mn;
-  std::vector<float> mx;
-  REQUIRE(sp->copyThumbnail(mn, mx));
-  REQUIRE(mn.size() == 512);
-  REQUIRE(mx.size() == 512);
+  const auto source = sp->sourceBuffer();
+  REQUIRE(source != nullptr);
+  REQUIRE(source->getNumChannels() == 2);
+  REQUIRE(source->getNumSamples() == 4096);
 
-  // min <= max が全ビンで成り立つ
-  for (std::size_t i = 0; i < mn.size(); ++i)
-    REQUIRE(mn[i] <= mx[i]);
+  sp->unloadSample();
+  REQUIRE(sp->sourceBuffer() == nullptr);
+  REQUIRE_FALSE(static_cast<bool>(sp->lock()));
+  REQUIRE(source->getNumSamples() == 4096);
+  REQUIRE(source->getMagnitude(0, 4096) > 0.9f);
 
   file.deleteFile();
 }

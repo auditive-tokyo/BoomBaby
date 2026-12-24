@@ -1,150 +1,264 @@
 #pragma once
 
+#include "../DSP/Saturator.h"
+
+#include <algorithm>
+#include <array>
 #include <cmath>
-#include <juce_core/juce_core.h>
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_dsp/juce_dsp.h>
+#include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 // ────────────────────────────────────────────────────────────────
 // WaveformUtils
-//   サムネイル波形プレビュー描画用ヘルパー。
-//   ClickParams.cpp / DirectParams.cpp 共通で使用。
+//   波形プレビュー描画用ヘルパー（Click / Direct 共通）。
+//   DSP（ClickEngine / DirectEngine）と同じ順序・同じサンプルレートで
+//   実サンプルを処理してから、描画時にピクセルごとの min/max を取る。
+//   ※ min/max（振れ幅）に対してフィルタを掛けてはいけない。
 // ────────────────────────────────────────────────────────────────
 namespace WaveformUtils {
 
-/// 時刻 timeSec における波形サムネイルの振幅 (min, max) を
-/// A → Hold → R エンベロープでスケールして返す。
-/// 範囲外または durSec <= 0 の場合は {0, 0} を返す。
-inline std::pair<float, float>
-computePreview(const std::vector<float> &thumbMin,
-               const std::vector<float> &thumbMax, double durSec,
-               float attackSec, float holdSec, float releaseSec,
-               float timeSec) {
-
-  // A → Hold → R エンベロープ
-  float env = 0.0f;
-  if (timeSec < attackSec) {
-    env = (attackSec > 0.0f) ? timeSec / attackSec : 1.0f;
-  } else if (timeSec < attackSec + holdSec) {
-    env = 1.0f;
-  } else {
-    const float rel = timeSec - attackSec - holdSec;
-    env = (releaseSec > 0.0f)
-              ? juce::jlimit(0.0f, 1.0f, 1.0f - rel / releaseSec)
-              : 0.0f;
+/// Drive / ClipType / HPF / LPF の設定値
+struct ChainSettings {
+  struct Band {
+    float freq;
+    float q = 0.707f;
+    int stages = 1;
+    bool operator==(const Band &o) const {
+      return std::tie(freq, q, stages) == std::tie(o.freq, o.q, o.stages);
+    }
+  };
+  Band hpf{20.0f};    ///< 20Hz = バイパス
+  Band lpf{20000.0f}; ///< 20000Hz = バイパス
+  float driveDb = 0.0f;
+  int clipType = 0;
+  bool operator==(const ChainSettings &o) const {
+    return std::tie(hpf, lpf, driveDb, clipType) ==
+           std::tie(o.hpf, o.lpf, o.driveDb, o.clipType);
   }
+};
 
-  // サムネイル参照
-  if (durSec <= 0.0 || timeSec < 0.0f || timeSec >= static_cast<float>(durSec))
-    return {0.0f, 0.0f};
-
-  const float t = timeSec / static_cast<float>(durSec);
-  const auto n = static_cast<int>(thumbMin.size());
-  const int idx =
-      juce::jlimit(0, n - 1, static_cast<int>(t * static_cast<float>(n)));
-
-  return {thumbMin[static_cast<std::size_t>(idx)] * env,
-          thumbMax[static_cast<std::size_t>(idx)] * env};
+/// スロープ (12/24/48 dB/oct) → カスケード段数（DSP の setHpfSlope と同一）
+inline int slopeToStages(int dboct) noexcept {
+  if (dboct >= 48)
+    return 4;
+  return dboct >= 24 ? 2 : 1;
 }
 
-/// LUT ベースのエンベロープ・プレビュー（Direct / Click Sample 共通）。
-/// ampDurMs がエンベロープ再生期間、ampScale が振幅スケール。
-/// 再生時間は min(サンプル長, エンベロープ期間) でクリップする。
-inline std::pair<float, float>
-computeLutPreview(const std::vector<float> &thumbMin,
-                  const std::vector<float> &thumbMax, double durSec,
-                  float ampDurMs, float ampScale, float timeSec) {
-  const float ampDurSec = ampDurMs / 1000.0f;
-
-  if (const float maxDur = std::min(static_cast<float>(durSec), ampDurSec);
-      maxDur <= 0.0f || timeSec < 0.0f || timeSec >= maxDur)
-    return {0.0f, 0.0f};
-
-  // 末尾 5ms half-cosine フェードアウト（DSP の computeSampleAmp と同一）
-  constexpr float fadeOutMs = 5.0f;
-  float fade = 1.0f;
-  if (const float fadeStartMs = std::max(0.0f, ampDurMs - fadeOutMs);
-      timeSec * 1000.0f > fadeStartMs) {
-    const float fadeT = (timeSec * 1000.0f - fadeStartMs) / fadeOutMs;
-    fade = 0.5f * (1.0f + std::cos(fadeT * juce::MathConstants<float>::pi));
-  }
-  const float scale = ampScale * fade;
-
-  const float thumbT = timeSec / static_cast<float>(durSec);
-  const auto n = static_cast<int>(thumbMin.size());
-  const int idx =
-      juce::jlimit(0, n - 1, static_cast<int>(thumbT * static_cast<float>(n)));
-
-  return {thumbMin[static_cast<std::size_t>(idx)] * scale,
-          thumbMax[static_cast<std::size_t>(idx)] * scale};
+/// UI ウィジェット（ClickUI / DirectUI 共通形）から設定値を読み取る
+inline ChainSettings readChainSettings(const auto &hpf, const auto &lpf,
+                                       const auto &saturator) {
+  auto readBand = [](const auto &band) {
+    return ChainSettings::Band{static_cast<float>(band.slider.getValue()),
+                               static_cast<float>(band.qSlider.getValue()),
+                               slopeToStages(band.slope.getSlope())};
+  };
+  return {readBand(hpf), readBand(lpf),
+          static_cast<float>(saturator.driveSlider.getValue()),
+          saturator.clipType.getSelected()};
 }
 
-} // namespace WaveformUtils
+/// DSP の processFilterChain と同じ処理（Saturator → HPF → LPF → Saturator）。
+/// フィルタの内部状態を持つので、サンプルは時間順に渡すこと。
+class FilterChain {
+public:
+  void prepare(double sampleRate) {
+    using enum juce::dsp::StateVariableTPTFilterType;
+    sampleRate_ = sampleRate;
+    const juce::dsp::ProcessSpec spec{sampleRate, 1, 2};
+    for (auto &f : hpfs_) {
+      f.prepare(spec);
+      f.setType(highpass);
+    }
+    for (auto &f : lpfs_) {
+      f.prepare(spec);
+      f.setType(lowpass);
+    }
+    applySettings();
+  }
 
-// ────────────────────────────────────────────────────────────────
-// SvfPassUtils
-//   SVF-TPT フィルタを描画用サムネイルデータに適用するヘルパー。
-//   ClickParams.cpp / DirectParams.cpp 共通で使用。
-// ────────────────────────────────────────────────────────────────
-namespace SvfPassUtils {
+  double sampleRate() const noexcept { return sampleRate_; }
 
-/// SVF-TPT フィルタを1パス適用（描画用）。
-/// type: 0=HP, 1=LP。stages 段カスケード。
-inline void applySvfPass(std::vector<float> &data, float cutoffHz, float q,
-                         int stages, int type, float sr) {
-  const float g = std::tan(juce::MathConstants<float>::pi * cutoffHz / sr);
-  const float R = 1.0f / (2.0f * q);
-  for (int stg = 0; stg < stages; ++stg) {
-    float ic1eq = 0.0f;
-    float ic2eq = 0.0f;
-    const float a1 = 1.0f / (1.0f + 2.0f * R * g + g * g);
-    const float a2 = 2.0f * R + g;
-    for (auto &s : data) {
-      const float v3 = s - ic2eq;
-      const float v1 = a1 * (ic1eq + g * v3);
-      const float v2 = ic2eq + g * v1;
-      ic1eq = 2.0f * v1 - ic1eq;
-      ic2eq = 2.0f * v2 - ic2eq;
-      if (type == 0)
-        s = s - a2 * v1 - v2; // HP
-      else
-        s = v2; // LP
+  /// 設定を変更する（フィルタの内部状態は維持する）。prepare() の後に呼ぶこと
+  void setSettings(const ChainSettings &s) {
+    if (s == settings_)
+      return;
+    settings_ = s;
+    applySettings();
+  }
+
+  float process(int ch, float s) {
+    s = Saturator::process(s, settings_.driveDb, settings_.clipType);
+    for (int i = 0; i < hpfStages_; ++i)
+      s = hpfs_[static_cast<std::size_t>(i)].processSample(ch, s);
+    for (int i = 0; i < lpfStages_; ++i)
+      s = lpfs_[static_cast<std::size_t>(i)].processSample(ch, s);
+    if (hpfStages_ > 0 || lpfStages_ > 0)
+      s = Saturator::process(s, 0.0f, settings_.clipType);
+    return s;
+  }
+
+private:
+  static constexpr std::size_t kMaxCascade = 4;
+  using Filters =
+      std::array<juce::dsp::StateVariableTPTFilter<float>, kMaxCascade>;
+
+  void applySettings() {
+    const float maxHz = static_cast<float>(sampleRate_) * 0.49f;
+    const float hpfHz = juce::jlimit(20.0f, maxHz, settings_.hpf.freq);
+    const float lpfHz = juce::jlimit(20.0f, maxHz, settings_.lpf.freq);
+    hpfStages_ = hpfHz > 20.5f ? settings_.hpf.stages : 0;
+    lpfStages_ = lpfHz < 19999.5f ? settings_.lpf.stages : 0;
+    setBand(hpfs_, hpfHz, settings_.hpf.q);
+    setBand(lpfs_, lpfHz, settings_.lpf.q);
+  }
+
+  static void setBand(Filters &filters, float hz, float q) {
+    for (auto &f : filters) {
+      f.setCutoffFrequency(hz);
+      f.setResonance(juce::jlimit(0.1f, 30.0f, q));
     }
   }
+
+  Filters hpfs_;
+  Filters lpfs_;
+  ChainSettings settings_;
+  double sampleRate_ = 44100.0;
+  int hpfStages_ = 0;
+  int lpfStages_ = 0;
+};
+
+/// サンプルプレビューの描画条件。前回と同じなら再計算を省ける。
+struct PreviewSettings {
+  ChainSettings chain;
+  double sampleRate = 44100.0; ///< 出力（ホスト）のサンプルレート
+  float pitchSemitones = 0.0f;
+  float durationMs = 300.0f; ///< Decay。これより後ろは処理しない
+  bool operator==(const PreviewSettings &o) const {
+    return std::tie(chain, sampleRate, pitchSemitones, durationMs) ==
+           std::tie(o.chain, o.sampleRate, o.pitchSemitones, o.durationMs);
+  }
+};
+
+/// オーディオレートで処理済みのプレビュー波形（L/R 平均）
+struct RenderedWave {
+  std::vector<float> samples;
+  double sampleRate = 44100.0;
+
+  /// 区間 [startSec, endSec] の振れ幅 {min, max}。0 を必ず含む。
+  /// 区間がサンプル間隔より短くても途切れないよう、両端は線形補間で読む。
+  std::pair<float, float> range(float startSec, float endSec) const {
+    const double p0 = static_cast<double>(startSec) * sampleRate;
+    const double p1 = static_cast<double>(endSec) * sampleRate;
+    const float a = at(p0);
+    const float b = at(p1);
+    float mn = std::min({0.0f, a, b});
+    float mx = std::max({0.0f, a, b});
+    const auto last = std::min(static_cast<double>(samples.size()), p1);
+    for (auto i = static_cast<std::size_t>(std::max(0.0, std::ceil(p0)));
+         static_cast<double>(i) < last; ++i) {
+      mn = std::min(mn, samples[i]);
+      mx = std::max(mx, samples[i]);
+    }
+    return {mn, mx};
+  }
+
+private:
+  float at(double pos) const {
+    if (pos < 0.0 || pos >= static_cast<double>(samples.size()))
+      return 0.0f;
+    const auto i = static_cast<std::size_t>(pos);
+    const float next = i + 1 < samples.size() ? samples[i + 1] : 0.0f;
+    return std::lerp(samples[i], next,
+                     static_cast<float>(pos - static_cast<double>(i)));
+  }
+};
+
+/// サンプルを DSP と同じ手順（ピッチ → Saturator → HPF → LPF）で処理する。
+/// Amp エンベロープとフェードアウトは含まない（描画側で掛ける）。
+inline RenderedWave renderSample(const juce::AudioBuffer<float> &source,
+                                 double sourceRate,
+                                 const PreviewSettings &settings) {
+  RenderedWave wave;
+  wave.sampleRate = settings.sampleRate;
+  const int srcLen = source.getNumSamples();
+  if (srcLen < 2 || source.getNumChannels() < 2 || sourceRate <= 0.0)
+    return wave;
+
+  const double playRate =
+      std::pow(2.0, static_cast<double>(settings.pitchSemitones) / 12.0) *
+      sourceRate / settings.sampleRate;
+  const double length =
+      std::min(static_cast<double>(settings.durationMs) * 0.001 *
+                   settings.sampleRate,
+               static_cast<double>(srcLen) / playRate);
+  wave.samples.resize(static_cast<std::size_t>(std::ceil(length)));
+
+  FilterChain chain;
+  chain.prepare(settings.sampleRate);
+  chain.setSettings(settings.chain);
+
+  const float *srcL = source.getReadPointer(0);
+  const float *srcR = source.getReadPointer(1);
+  double playhead = 0.0;
+  for (auto &out : wave.samples) {
+    float l = 0.0f;
+    float r = 0.0f;
+    if (playhead < static_cast<double>(srcLen - 1)) {
+      const auto i = static_cast<int>(playhead);
+      const auto frac = static_cast<float>(playhead - static_cast<double>(i));
+      l = std::lerp(srcL[i], srcL[i + 1], frac);
+      r = std::lerp(srcR[i], srcR[i + 1], frac);
+      playhead += playRate;
+    }
+    out = (chain.process(0, l) + chain.process(1, r)) * 0.5f;
+  }
+  return wave;
 }
 
-} // namespace SvfPassUtils
-
-// ────────────────────────────────────────────────────────────────
-// applyDirectFilters
-//   HPF/LPF フィルターバンドの設定を min/max ベクターに適用。
-//   DirectParams.cpp / PluginEditor.cpp (timerCallback) 共通。
-// ────────────────────────────────────────────────────────────────
-inline void applyDirectFilters(const auto &hpf, const auto &lpf, float sr,
-                               std::vector<float> &vecMin,
-                               std::vector<float> &vecMax) {
-  if (const auto hpfFreq = static_cast<float>(hpf.slider.getValue());
-      hpfFreq > 20.5f) {
-    const auto hpfQ = static_cast<float>(hpf.qSlider.getValue());
-    const int hpfSlope = hpf.slope.getSlope();
-    int hpfStages = 1;
-    if (hpfSlope >= 48)
-      hpfStages = 4;
-    else if (hpfSlope >= 24)
-      hpfStages = 2;
-    SvfPassUtils::applySvfPass(vecMin, hpfFreq, hpfQ, hpfStages, 0, sr);
-    SvfPassUtils::applySvfPass(vecMax, hpfFreq, hpfQ, hpfStages, 0, sr);
-  }
-  if (const auto lpfFreq = static_cast<float>(lpf.slider.getValue());
-      lpfFreq < 19999.5f) {
-    const auto lpfQ = static_cast<float>(lpf.qSlider.getValue());
-    const int lpfSlope = lpf.slope.getSlope();
-    int lpfStages = 1;
-    if (lpfSlope >= 48)
-      lpfStages = 4;
-    else if (lpfSlope >= 24)
-      lpfStages = 2;
-    SvfPassUtils::applySvfPass(vecMin, lpfFreq, lpfQ, lpfStages, 1, sr);
-    SvfPassUtils::applySvfPass(vecMax, lpfFreq, lpfQ, lpfStages, 1, sr);
-  }
+/// 末尾 5ms の half-cosine フェードアウト（EnvelopeLutManager::computeAmp
+/// と同一）
+inline float fadeOutGain(float timeMs, float durationMs) noexcept {
+  constexpr float fadeOutMs = 5.0f;
+  const float fadeStartMs = std::max(0.0f, durationMs - fadeOutMs);
+  if (timeMs <= fadeStartMs)
+    return 1.0f;
+  const float t = std::min((timeMs - fadeStartMs) / fadeOutMs, 1.0f);
+  return 0.5f * (1.0f + std::cos(t * juce::MathConstants<float>::pi));
 }
+
+/// ロード済みサンプルと、直近に計算したプレビュー波形を保持する
+/// （メッセージスレッド専用）
+class SamplePreview {
+public:
+  using Source = std::shared_ptr<const juce::AudioBuffer<float>>;
+
+  void setSource(Source source, double sourceRate) {
+    source_ = std::move(source);
+    sourceRate_ = sourceRate;
+    wave_ = nullptr;
+  }
+  void clear() { setSource(nullptr, 0.0); }
+  bool hasSource() const noexcept { return source_ != nullptr; }
+
+  /// settings に対応する波形を返す。サンプルと設定が前回と同じなら再計算しない
+  std::shared_ptr<const RenderedWave> get(const PreviewSettings &settings) {
+    if (source_ != nullptr && (wave_ == nullptr || !(settings == settings_))) {
+      settings_ = settings;
+      wave_ = std::make_shared<const RenderedWave>(
+          renderSample(*source_, sourceRate_, settings));
+    }
+    return wave_;
+  }
+
+private:
+  Source source_;
+  double sourceRate_ = 0.0;
+  PreviewSettings settings_;
+  std::shared_ptr<const RenderedWave> wave_;
+};
+
+} // namespace WaveformUtils
