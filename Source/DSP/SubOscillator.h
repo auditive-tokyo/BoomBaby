@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Saturator.h"
+
 #include <array>
 #include <atomic>
 #include <vector>
@@ -92,6 +94,7 @@ private:
   // ── Saturate ──
   std::atomic<float> dist_{0.0f}; // 0.0〜1.0（UI値そのまま）
   std::atomic<int> clipType_{0};  // 0=Soft, 1=Hard, 2=Tube
+  Saturator::Drive drive_;
 
   // ── Tone1〜Tone4 加算合成 ──
   struct HarmonicOsc {

@@ -1,5 +1,4 @@
 #include "SubOscillator.h"
-#include "Saturator.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,6 +16,7 @@ static constexpr std::array<float, SubOscillator::numBands + 1> bandEdges = {
 void SubOscillator::prepareToPlay(double newSampleRate) {
   sampleRate = newSampleRate;
   currentIndex = 0.0f;
+  drive_.prepare(sampleRate);
   buildAllTables();
   // デフォルトポインタを Sine band-0 に設定
   activeSineTable = tables[0][0].data();
@@ -119,6 +119,7 @@ int SubOscillator::bandIndexForFreq(float hz) {
 void SubOscillator::triggerNote() {
   active = true;
   currentIndex = 0.0f;
+  drive_.reset();
   // Tone1〜Tone4 位相リセット
   for (auto &h : harmonics)
     h.phase = 0.0f;
@@ -245,10 +246,14 @@ float SubOscillator::getNextSample() {
     sample = std::lerp(sineSample, additiveSample, b);
   }
 
-  // Distortion（Soft/Hard/Tube 3モード）
+  // Tone1〜4 の合計は ±1.0 を超えうる。先に収めておかないと、Drive 0 だけ
+  // 音が大きくなり、Drive を上げると逆に小さくなる
+  sample = std::clamp(sample, -1.0f, 1.0f);
+
+  // Distortion（Soft/Hard/Tube 3モード、Drive 0 はバイパス）
   const float d = dist_.load();
   const float driveDb = d * 24.0f; // 0〜1 → 0〜24 dB
-  sample = Saturator::process(sample, driveDb, clipType_.load());
+  sample = drive_.process(sample, driveDb, clipType_.load());
 
   currentIndex += tableDelta;
   if (currentIndex >= static_cast<float>(tableSize))

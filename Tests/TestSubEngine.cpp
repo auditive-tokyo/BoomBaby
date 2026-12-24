@@ -200,3 +200,61 @@ TEST_CASE("SubEngine: renders identical L/R in stereo", "[sub_engine]") {
     CHECK_THAT(static_cast<double>(left[i]),
                WithinAbs(static_cast<double>(right[i]), 1e-6));
 }
+
+// ── Drive 0 / 音量 ──────────────────────────────────
+
+namespace {
+/// Drive と Mix を一定にして、200Hz を鳴らした最初の 1 ブロックを返す
+std::vector<float> renderWithDrive(float drive01, int clipType, float mix) {
+  auto eng = makeEngine(300.0f);
+  std::array<float, EnvelopeLutManager::lutSize> buf{};
+  buf.fill(drive01);
+  eng->distLut().bake(buf.data(), EnvelopeLutManager::lutSize);
+  buf.fill(mix);
+  eng->mixLut().bake(buf.data(), EnvelopeLutManager::lutSize);
+  eng->oscillator().setClipType(clipType);
+  for (int n = 1; n <= SubOscillator::numHarmonics; ++n)
+    eng->oscillator().setHarmonicGain(n, 1.0f);
+  eng->triggerNote(0);
+  return renderOneBlock(*eng, kBlockSize);
+}
+
+float rms(const std::vector<float> &v) {
+  float sum = 0.0f;
+  for (const float s : v)
+    sum += s * s;
+  return std::sqrt(sum / static_cast<float>(v.size()));
+}
+} // namespace
+
+// Drive 0 のサイン波が、ClipType によらず歪みも音量低下もなく出ることを確認する
+TEST_CASE("SubEngine: zero drive outputs a clean full-scale sine",
+          "[sub_engine]") {
+  for (int clipType = 0; clipType <= 2; ++clipType) {
+    const auto out = renderWithDrive(0.0f, clipType, 0.0f);
+    float diff = 0.0f;
+    for (std::size_t i = 0; i < out.size(); ++i)
+      diff = std::max(
+          diff, std::abs(out[i] - std::sin(juce::MathConstants<float>::twoPi *
+                                           kDefaultFreqHz *
+                                           static_cast<float>(i) /
+                                           static_cast<float>(kSampleRate))));
+    CHECK(diff < 1e-3f);
+  }
+}
+
+// Tone1〜4 をすべて 100% にしても ±1.0 を超えず、
+// Drive を上げたときに Drive 0 より小さくならないことを確認する
+TEST_CASE("SubEngine: loud tones stay bounded and do not drop with drive",
+          "[sub_engine]") {
+  for (int clipType = 0; clipType <= 2; ++clipType) {
+    INFO("clip type " << clipType);
+    const auto clean = renderWithDrive(0.0f, clipType, 1.0f);
+    CHECK(absPeak(clean) <= 1.0f);
+    for (const float drive01 : {0.02f, 0.1f, 0.25f, 0.5f, 1.0f}) {
+      const auto out = renderWithDrive(drive01, clipType, 1.0f);
+      CHECK(absPeak(out) <= 1.0f);
+      CHECK(rms(out) >= rms(clean) * 0.999f);
+    }
+  }
+}

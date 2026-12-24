@@ -54,9 +54,14 @@ float computeNoiseAmplitudeScale(const auto &clickUI, float kSr) {
   const auto driveDb =
       static_cast<float>(clickUI.noise.saturator.driveSlider.getValue());
   const int clipType = clickUI.noise.saturator.clipType.getSelected();
-  constexpr float kDefaultSat = 0.7615942f; // tanh(1.0)
-  const float afterSat =
-      Saturator::process(bpfScale, driveDb, clipType) / kDefaultSat;
+  // DSP と同じ「BPF → 安全用リミット → Drive」。初期値で 1.0 になるよう揃える
+  const float limited = Saturator::safetyLimit(bpfScale);
+  Saturator::Drive drive;
+  drive.prepare(static_cast<double>(kSr));
+  const float up = drive.process(limited, driveDb, clipType);
+  drive.reset();
+  const float down = drive.process(-limited, driveDb, clipType);
+  const float afterSat = 0.5f * (up - down) / Saturator::safetyLimit(1.0f);
 
   float filterScale = 1.0f;
   if (const auto hpfFreq = static_cast<float>(clickUI.hpf.slider.getValue());

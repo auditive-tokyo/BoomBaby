@@ -61,7 +61,7 @@
 
 ## 波形表示
 
-- Direct と Click（Sample モード）の波形は、`WaveformUtils.h` で実サンプルを DSP と同じ順（ピッチ → Saturator → HPF → LPF → Saturator）、同じサンプルレートで処理してから、ピクセルごとの min/max を取って描く。
+- Direct と Click（Sample モード）の波形は、`WaveformUtils.h` で実サンプルを DSP と同じ順（ピッチ → Drive → HPF → LPF → 安全用リミット）、同じサンプルレートで処理してから、ピクセルごとの min/max を取って描く。
 - **min/max にフィルタを掛けない。** 実際の周波数とは関係のない処理になり、フィルタの効きも位相も正しく表示されない。
 - `DirectEngine` / `ClickEngine` の `processFilterChain` を変えたら、`WaveformUtils::FilterChain` も合わせる。`Tests/TestWaveformUtils.cpp` で両者の一致を確かめている。
 - Sub の波形は、`SubPreview` が表示用の `SubEngine` を再生中のエンジンと同じ設定で鳴らして作る。Sub の音に影響する設定を足したら、`SubEngine::Settings` にも足す（足さないと表示に反映されない）。

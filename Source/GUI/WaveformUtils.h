@@ -61,7 +61,7 @@ inline ChainSettings readChainSettings(const auto &hpf, const auto &lpf,
           saturator.clipType.getSelected()};
 }
 
-/// DSP の processFilterChain と同じ処理（Saturator → HPF → LPF → Saturator）。
+/// DSP の processFilterChain と同じ処理（Drive → HPF → LPF → 安全用リミット）。
 /// フィルタの内部状態を持つので、サンプルは時間順に渡すこと。
 class FilterChain {
 public:
@@ -77,6 +77,8 @@ public:
       f.prepare(spec);
       f.setType(lowpass);
     }
+    for (auto &d : drives_)
+      d.prepare(sampleRate);
     applySettings();
   }
 
@@ -91,13 +93,14 @@ public:
   }
 
   float process(int ch, float s) {
-    s = Saturator::process(s, settings_.driveDb, settings_.clipType);
+    s = drives_[static_cast<std::size_t>(ch)].process(s, settings_.driveDb,
+                                                      settings_.clipType);
     for (int i = 0; i < hpfStages_; ++i)
       s = hpfs_[static_cast<std::size_t>(i)].processSample(ch, s);
     for (int i = 0; i < lpfStages_; ++i)
       s = lpfs_[static_cast<std::size_t>(i)].processSample(ch, s);
     if (hpfStages_ > 0 || lpfStages_ > 0)
-      s = Saturator::process(s, 0.0f, settings_.clipType);
+      s = Saturator::safetyLimit(s);
     return s;
   }
 
@@ -123,6 +126,7 @@ private:
     }
   }
 
+  std::array<Saturator::Drive, 2> drives_; ///< L / R
   Filters hpfs_;
   Filters lpfs_;
   ChainSettings settings_;
@@ -185,7 +189,7 @@ private:
   }
 };
 
-/// サンプルを DSP と同じ手順（ピッチ → Saturator → HPF → LPF）で処理する。
+/// サンプルを DSP と同じ手順（ピッチ → Drive → HPF → LPF → 安全用リミット）で処理する。
 /// Amp エンベロープとフェードアウトは含まない（描画側で掛ける）。
 inline RenderedWave renderSample(const juce::AudioBuffer<float> &source,
                                  double sourceRate,

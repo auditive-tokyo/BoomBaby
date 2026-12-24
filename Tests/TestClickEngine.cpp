@@ -260,3 +260,28 @@ TEST_CASE("ClickEngine: Sample mode deactivates after sampleDecayMs",
   // 停止後は scratchBuffer がゼロ
   REQUIRE(energy(*engine, kBlockSize) == 0.0f);
 }
+
+// ─── 共振の保護 ─────────────────────────────────────────────────
+
+// Noise の BPF を 48dB/oct・最大 Q にしても、HPF / LPF や Drive を使わない状態で
+// 0dBFS を超えないことを確認する
+TEST_CASE("ClickEngine: BPF resonance never exceeds full scale",
+          "[click_engine]") {
+  for (int clipType = 0; clipType <= 2; ++clipType) {
+    auto engine = makeEngine();
+    engine->setClipType(clipType);
+    engine->setDecayMs(200.0f);
+    engine->setFocus1(18.0f);
+    engine->setBpf1Slope(48);
+    engine->triggerNote(0);
+    float peak = 0.0f;
+    for (int block = 0; block < 10; ++block) {
+      juce::AudioBuffer<float> buf(2, kBlockSize);
+      buf.clear();
+      engine->render(buf, kBlockSize, true, kSampleRate);
+      peak = std::max(peak, buf.getMagnitude(0, kBlockSize));
+    }
+    CHECK(peak > 0.5f); // 実際に共振している
+    CHECK(peak <= 1.0f);
+  }
+}

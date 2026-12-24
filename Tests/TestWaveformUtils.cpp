@@ -5,6 +5,7 @@
 #include "DSP/DirectEngine.h"
 #include "GUI/WaveformUtils.h"
 
+#include <array>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -124,8 +125,10 @@ void applySettings(Engine &e, const PreviewSettings &s) {
 TEST_CASE("WaveformUtils: preview matches DirectEngine output",
           "[waveform_utils]") {
   const auto source = makeKick(1.0);
-  for (int clipType = 0; clipType < 3; ++clipType) {
-    const auto settings = makeSettings(clipType);
+  for (int i = 0; i < 9; ++i) {
+    constexpr std::array drives{0.0f, 2.0f, 12.0f}; // バイパス / 混合 / 全体
+    auto settings = makeSettings(i % 3);
+    settings.chain.driveDb = drives[static_cast<std::size_t>(i / 3)];
     DirectEngine engine;
     engine.prepareToPlay(kHostRate, kBlockSize);
     engine.setMaxDurationMs(settings.durationMs);
