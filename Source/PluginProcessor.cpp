@@ -212,6 +212,10 @@ BoomBabyAudioProcessor::BoomBabyAudioProcessor()
 
   // PresetManager → Processor 状態復元コールバック
   presetManager_.setOnStateReplaced([this] { applyRestoredState(); });
+
+  // 新しく挿したときの音。保存済みのセッションでは、このあと
+  // setStateInformation() が全体を上書きする
+  presetManager_.loadStartupPreset();
 }
 
 BoomBabyAudioProcessor::~BoomBabyAudioProcessor() {

@@ -23,6 +23,8 @@
 
 5. `make cmake` のあと、`make check` で確認する。
 
+プラグインを新しく挿したときの音は `sub osc only` で、`PresetManager::loadStartupPreset()` が読み込む。別のプリセットに変えるときは、ここのデータと名前を差し替える。
+
 ## clangd が `No member named '...' in namespace 'BinaryData'` を出す
 
 BinaryData にファイルを足したあと、clangd 用のヘッダーがまだ作られていないため。

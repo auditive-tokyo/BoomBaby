@@ -34,6 +34,12 @@ void prepare(BoomBabyAudioProcessor &p, double sr = kSR, int block = kBlock) {
   p.prepareToPlay(sr, block);
 }
 
+/// ヘルパー: Click と Direct のミュートを外す（起動時の音ではオンになっている）
+void unmuteClickAndDirect(BoomBabyAudioProcessor &p) {
+  p.getAPVTS().getRawParameterValue(ParamIDs::clickMute)->store(0.0f);
+  p.getAPVTS().getRawParameterValue(ParamIDs::directMute)->store(0.0f);
+}
+
 /// ヘルパー: float バッファの最大絶対値を返す
 float maxAbsOfBuffer(const juce::AudioBuffer<float> &buf) {
   float m = 0.0f;
@@ -124,6 +130,7 @@ TEST_CASE("parameterChanged - subWaveShape dispatch", "[PluginProcessor]") {
 
 TEST_CASE("parameterChanged - mute dispatch", "[PluginProcessor]") {
   BoomBabyAudioProcessor p;
+  unmuteClickAndDirect(p);
   p.getAPVTS().getRawParameterValue(ParamIDs::subMute)->store(1.0f);
   prepare(p);
 
@@ -136,6 +143,7 @@ TEST_CASE("parameterChanged - mute dispatch", "[PluginProcessor]") {
 TEST_CASE("parameterChanged - solo overrides non-soloed channels",
           "[PluginProcessor]") {
   BoomBabyAudioProcessor p;
+  unmuteClickAndDirect(p);
   p.getAPVTS().getRawParameterValue(ParamIDs::clickSolo)->store(1.0f);
   prepare(p);
 
@@ -165,12 +173,13 @@ TEST_CASE("LUT rebake on subLength change", "[PluginProcessor]") {
   BoomBabyAudioProcessor p;
   prepare(p);
 
-  float dur1 = p.subEngine().envLut().getDurationMs();
+  // 点が 1 つだけのエンベロープは、subLength が LUT の長さになる
+  float dur1 = p.subEngine().mixLut().getDurationMs();
 
   p.getAPVTS().getRawParameterValue(ParamIDs::subLength)->store(800.0f);
   prepare(p);
 
-  float dur2 = p.subEngine().envLut().getDurationMs();
+  float dur2 = p.subEngine().mixLut().getDurationMs();
   // subLength 変更で LUT duration が変化するはず
   CHECK(std::abs(dur2 - dur1) > 1.0f);
 }
@@ -304,10 +313,11 @@ TEST_CASE("setStateInformation - invalid data does not crash",
   BoomBabyAudioProcessor p;
   prepare(p);
 
+  const int vBefore = p.nonParamStateVersion();
   const char garbage[] = "not-valid-xml-data-at-all";
   p.setStateInformation(garbage, sizeof(garbage));
   // バージョンがインクリメントされないこと（復元されていない）
-  CHECK(p.nonParamStateVersion() == 0);
+  CHECK(p.nonParamStateVersion() == vBefore);
 }
 
 TEST_CASE("setStateInformation - round trip restores state",
@@ -347,12 +357,51 @@ TEST_CASE("setStateInformation - round trip with modified parameter",
   // 別のプロセッサに復元
   BoomBabyAudioProcessor p2;
   prepare(p2);
+  const int vBefore = p2.nonParamStateVersion();
   p2.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
 
   float restored =
       p2.getAPVTS().getRawParameterValue(ParamIDs::masterGain)->load();
   CHECK_THAT(restored, WithinAbs(-6.0f, 0.5f));
-  CHECK(p2.nonParamStateVersion() == 1);
+  CHECK(p2.nonParamStateVersion() == vBefore + 1);
+}
+
+// ─────────────────────────────────────────────────────────────────
+// 新しく挿したときの音
+// ─────────────────────────────────────────────────────────────────
+
+TEST_CASE("startup - loads the built-in preset", "[PluginProcessor]") {
+  BoomBabyAudioProcessor p;
+  prepare(p);
+
+  CHECK(p.presetManager().getCurrentPresetName() == "sub osc only");
+  const auto passes = p.channelState().computePasses();
+  CHECK(passes.sub);
+  CHECK_FALSE(passes.click);
+  CHECK_FALSE(passes.direct);
+  // ピッチのエンベロープ（11300Hz → 27.92Hz）が DSP まで届いていること
+  const auto &freq = p.subEngine().freqLut().getActiveLut();
+  CHECK_THAT(freq.front(), WithinAbs(11300.0f, 1.0f));
+  CHECK_THAT(freq.back(), WithinAbs(27.92f, 0.1f));
+}
+
+// 保存済みのセッションでは、起動時の音が残らないこと
+TEST_CASE("startup - saved session replaces the built-in preset",
+          "[PluginProcessor]") {
+  // エンベロープを持たない状態を保存データとして使う
+  juce::ValueTree saved("BoomBabyState");
+  saved.setProperty("presetName", "my kick", nullptr);
+  juce::MemoryBlock data;
+  juce::AudioProcessor::copyXmlToBinary(*saved.createXml(), data);
+
+  BoomBabyAudioProcessor p;
+  p.setStateInformation(data.getData(), static_cast<int>(data.getSize()));
+  prepare(p);
+
+  CHECK(p.presetManager().getCurrentPresetName() == "my kick");
+  CHECK(p.channelState().computePasses().click);
+  const auto &freq = p.subEngine().freqLut().getActiveLut();
+  CHECK_THAT(freq.back(), WithinAbs(freq.front(), 1e-3f));
 }
 
 // ─────────────────────────────────────────────────────────────────
