@@ -7,7 +7,7 @@
 
 /// エンベロープの実効区間（最終ポイントの timeMs）を LUT 期間として返す。
 /// 1 点以下（＝ノブ制御 or 未設定）の場合は fallbackMs を使う。
-/// これにより LUT の 512 点をエンベロープ区間に集中させ、
+/// これにより LUT の全点をエンベロープ区間に集中させ、
 /// Length 変更時の解像度劣化を防ぐ。
 inline float effectiveLutDuration(const EnvelopeData &envData,
                                   float fallbackMs) {

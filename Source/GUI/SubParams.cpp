@@ -50,7 +50,7 @@ void BoomBabyAudioProcessorEditor::setupLengthBox() {
     syncParam(ParamIDs::subLength, v);
     updateDisplayDuration();
     processorRef.subEngine().setLengthMs(v);
-    // Sub LUT: エンベロープ実効区間に 512 点を集中させる
+    // Sub LUT: エンベロープ実効区間に全点を集中させる
     bakeLut(envDatas.amp, processorRef.subEngine().envLut(),
             effectiveLutDuration(envDatas.amp, v));
     bakeLut(envDatas.freq, processorRef.subEngine().freqLut(),

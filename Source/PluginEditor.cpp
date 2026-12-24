@@ -104,7 +104,7 @@ void BoomBabyAudioProcessorEditor::onEnvelopeChanged() {
   // デフォルト (300ms) のまま焼かれるバグを防止。
   const auto subLenMs = static_cast<float>(subUI.length.slider.getValue());
   updateDisplayDuration();
-  // Sub LUT: エンベロープ実効区間に 512 点を集中させる
+  // Sub LUT: エンベロープ実効区間に全点を集中させる
   bakeLut(envDatas.amp, processorRef.subEngine().envLut(),
           effectiveLutDuration(envDatas.amp, subLenMs));
   bakeLut(envDatas.freq, processorRef.subEngine().freqLut(),

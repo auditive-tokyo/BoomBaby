@@ -11,7 +11,8 @@
 /// オーディオスレッドが getActiveLut() で読み出す。
 class EnvelopeLutManager {
 public:
-  static constexpr int lutSize = 512;
+  /// アタック直後の 1ms 未満の動きも再現できる細かさにする
+  static constexpr int lutSize = 4096;
 
   /// UIスレッドから呼び出し: 非アクティブ側バッファにコピー →
   /// アトミックフリップ。
@@ -54,16 +55,26 @@ public:
     activeIndex_.store(0);
   }
 
+  /// timeMs の位置の値を、隣り合う 2 点から線形補間して読む。
+  /// 補間しないと値が階段状に変わり、アタックが鈍ってノイズも乗る。
+  /// durationMs を過ぎたら最後の値を返す。
+  [[nodiscard]] static float valueAt(const std::array<float, lutSize> &lut,
+                                     float durationMs, float timeMs) noexcept {
+    if (durationMs <= 0.0f)
+      return lut.front();
+    constexpr auto lastPos = static_cast<float>(lutSize - 1);
+    const float pos = std::clamp(timeMs / durationMs * lastPos, 0.0f, lastPos);
+    const auto idx0 = static_cast<std::size_t>(pos);
+    const auto idx1 = std::min(idx0 + 1, lut.size() - 1);
+    return std::lerp(lut[idx0], lut[idx1], pos - static_cast<float>(idx0));
+  }
+
   /// LUT エンベロープ振幅を計算（末尾 5ms half-cosine フェード付き）。
   /// ClickEngine / DirectEngine の computeSampleAmp() から共用。
   [[nodiscard]] static float
   computeAmp(const std::array<float, lutSize> &ampLut, float ampDurMs,
              float noteTimeMs) noexcept {
-    const float lutPos = (ampDurMs > 0.0f) ? (noteTimeMs / ampDurMs) *
-                                                 static_cast<float>(lutSize - 1)
-                                           : 0.0f;
-    const auto lutIdx = std::min(static_cast<int>(lutPos), lutSize - 1);
-    float amp = ampLut[static_cast<std::size_t>(lutIdx)];
+    float amp = valueAt(ampLut, ampDurMs, noteTimeMs);
 
     constexpr float fadeOutMs = 5.0f;
     if (const float fadeStartMs = std::max(0.0f, ampDurMs - fadeOutMs);

@@ -1,9 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include "DSP/EnvelopeData.h"
 #include "DSP/EnvelopeLutManager.h"
+#include "GUI/LutBaker.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 using namespace Catch::Matchers;
@@ -150,4 +154,54 @@ TEST_CASE("EnvelopeLutManager: computeAmp returns 0 well past duration",
 
   const float amp = EnvelopeLutManager::computeAmp(lut, 300.0f, 1000.0f);
   CHECK_THAT(amp, WithinAbs(0.0, 1e-4));
+}
+
+// ── valueAt ─────────────────────────────────────────
+
+// 隣り合う点の間を直線でつなぎ、範囲の外では端の値を返すこと
+TEST_CASE("EnvelopeLutManager: valueAt interpolates between points",
+          "[envelope_lut]") {
+  constexpr int last = EnvelopeLutManager::lutSize - 1;
+  constexpr auto durMs = static_cast<float>(last); // 1 点 = 1ms
+  std::array<float, EnvelopeLutManager::lutSize> lut{};
+  lut[0] = 1.0f;
+  lut[1] = 3.0f;
+  lut[last] = 5.0f;
+
+  const auto at = [&lut](float ms) {
+    return EnvelopeLutManager::valueAt(lut, durMs, ms);
+  };
+  CHECK_THAT(at(0.0f), WithinAbs(1.0, 1e-5));
+  CHECK_THAT(at(0.25f), WithinAbs(1.5, 1e-5));
+  CHECK_THAT(at(1.0f), WithinAbs(3.0, 1e-5));
+  CHECK_THAT(at(durMs), WithinAbs(5.0, 1e-5));
+  CHECK_THAT(at(durMs * 2.0f), WithinAbs(5.0, 1e-5));
+  CHECK_THAT(at(-1.0f), WithinAbs(1.0, 1e-5));
+  // 長さ 0 なら先頭の値
+  CHECK(EnvelopeLutManager::valueAt(lut, 0.0f, 10.0f) == 1.0f);
+}
+
+// 冒頭 0.5ms 以内の急なピッチ変化も、描いたカーブどおりに読めること
+TEST_CASE("EnvelopeLutManager: valueAt follows a fast attack",
+          "[envelope_lut]") {
+  EnvelopeData env;
+  env.addPoint(0.0f, 11300.0f);
+  env.addPoint(0.3f, 1430.0f);
+  env.addPoint(0.5f, 1880.0f);
+  env.addPoint(1.9f, 761.0f);
+  env.addPoint(242.0f, 28.0f);
+
+  EnvelopeLutManager mgr;
+  bakeLut(env, mgr, 242.0f);
+
+  constexpr float sampleMs = 1000.0f / 48000.0f;
+  float worst = 0.0f;
+  for (float ms = 0.0f; ms < 10.0f; ms += sampleMs) {
+    const float drawn = env.evaluate(ms);
+    const float read = EnvelopeLutManager::valueAt(mgr.getActiveLut(),
+                                                   mgr.getDurationMs(), ms);
+    worst = std::max(worst, std::abs(read - drawn) / drawn);
+  }
+  // 折れ曲がる点のすぐ近くだけ、わずかにずれる
+  CHECK(worst < 0.2f);
 }

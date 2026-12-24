@@ -258,3 +258,32 @@ TEST_CASE("SubEngine: loud tones stay bounded and do not drop with drive",
     }
   }
 }
+
+// ── エンベロープの読み出し ──────────────────────────
+
+// エンベロープの値が階段状に変わらないこと。振幅がゆっくり下がる間、
+// 隣り合うサンプルの比が、傾きから求めた値と合うことを確認する
+TEST_CASE("SubEngine: envelope is read without steps", "[sub_engine]") {
+  constexpr float lengthMs = 2000.0f; // 1 点が複数サンプルにまたがる長さ
+  auto render = [](bool ramp) {
+    auto eng = makeEngine(lengthMs);
+    std::array<float, EnvelopeLutManager::lutSize> amp{};
+    for (int i = 0; i < EnvelopeLutManager::lutSize; ++i)
+      amp[static_cast<size_t>(i)] =
+          ramp ? 1.0f - static_cast<float>(i) /
+                            static_cast<float>(EnvelopeLutManager::lutSize - 1)
+               : 1.0f;
+    eng->envLut().bake(amp.data(), EnvelopeLutManager::lutSize);
+    eng->envLut().setDurationMs(lengthMs);
+    eng->triggerNote();
+    return renderOneBlock(*eng);
+  };
+  const auto flat = render(false);
+  const auto ramped = render(true);
+
+  for (size_t i = 0; i < flat.size(); ++i) {
+    const float ms =
+        static_cast<float>(i) * 1000.0f / static_cast<float>(kSampleRate);
+    CHECK_THAT(ramped[i], WithinAbs(flat[i] * (1.0f - ms / lengthMs), 2e-6));
+  }
+}

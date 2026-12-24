@@ -98,46 +98,13 @@ void SubEngine::render(juce::AudioBuffer<float> &buffer, int numSamples,
       fadeGain = 0.5f * (1.0f + std::cos(t * juce::MathConstants<float>::pi));
     }
 
-    // Freq LUT → Hz
-    const float freqLutPos =
-        (freqDurMs > 0.0f)
-            ? (noteTimeMs / freqDurMs) *
-                  static_cast<float>(EnvelopeLutManager::lutSize - 1)
-            : 0.0f;
-    const auto freqLutIdx = std::min(static_cast<int>(freqLutPos),
-                                     EnvelopeLutManager::lutSize - 1);
-    const float freqHz = pLut[static_cast<size_t>(freqLutIdx)];
-    osc_.setFrequencyHz(freqHz);
-
-    // Saturate LUT → drive01
-    const float distLutPos =
-        (distDurMs > 0.0f)
-            ? (noteTimeMs / distDurMs) *
-                  static_cast<float>(EnvelopeLutManager::lutSize - 1)
-            : 0.0f;
-    const auto distLutIdx =
-        std::min(static_cast<int>(distLutPos), EnvelopeLutManager::lutSize - 1);
-    osc_.setDist(dLut[static_cast<size_t>(distLutIdx)]);
-
-    // Mix LUT → mix
-    const float mixLutPos =
-        (mixDurMs > 0.0f)
-            ? (noteTimeMs / mixDurMs) *
-                  static_cast<float>(EnvelopeLutManager::lutSize - 1)
-            : 0.0f;
-    const auto mixLutIdx =
-        std::min(static_cast<int>(mixLutPos), EnvelopeLutManager::lutSize - 1);
-    osc_.setMix(bLut[static_cast<size_t>(mixLutIdx)]);
-
-    // Gain LUT → エンベロープゲイン
-    const float lutPos =
-        (ampDurMs > 0.0f)
-            ? (noteTimeMs / ampDurMs) *
-                  static_cast<float>(EnvelopeLutManager::lutSize - 1)
-            : 0.0f;
-    const auto lutIndex =
-        std::min(static_cast<int>(lutPos), EnvelopeLutManager::lutSize - 1);
-    const float envGain = ampLut[static_cast<size_t>(lutIndex)];
+    // 各エンベロープの、この時刻での値
+    osc_.setFrequencyHz(
+        EnvelopeLutManager::valueAt(pLut, freqDurMs, noteTimeMs));
+    osc_.setDist(EnvelopeLutManager::valueAt(dLut, distDurMs, noteTimeMs));
+    osc_.setMix(EnvelopeLutManager::valueAt(bLut, mixDurMs, noteTimeMs));
+    const float envGain =
+        EnvelopeLutManager::valueAt(ampLut, ampDurMs, noteTimeMs);
 
     const float oscSample = osc_.getNextSample() * gain * envGain * fadeGain;
     scratchBuffer_[static_cast<size_t>(sample)] = oscSample;

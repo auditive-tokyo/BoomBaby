@@ -714,7 +714,7 @@ void BoomBabyAudioProcessor::bakeAllLutsFromState() {
   };
 
   // LUT → DSP 単位への変換は Editor 側の knob コールバックと対称にする
-  // Sub LUT: エンベロープ実効区間に 512 点を集中させる
+  // Sub LUT: エンベロープ実効区間に全点を集中させる
   const auto ampEnv = env("amp", load(ParamIDs::subAmp) / 100.0f);
   const auto freqEnv = env("freq", load(ParamIDs::subFreq));
   const auto distEnv = env("dist", load(ParamIDs::subSatDrive) / 24.0f);
