@@ -220,7 +220,9 @@ void PresetManager::expandFactoryPresets() const {
     int directSize = 0;
   };
 
-  const std::array<FactoryEntry, 2> entries = {{
+  const std::array<FactoryEntry, 3> entries = {{
+      {"hat",          BinaryData::hat_state_xml,
+       BinaryData::hat_state_xmlSize},
       {"junglist",     BinaryData::junglist_state_xml,
        BinaryData::junglist_state_xmlSize,
        nullptr, 0,
