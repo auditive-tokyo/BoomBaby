@@ -18,6 +18,39 @@ void SubEngine::triggerNote(int sampleOffset) {
   startOffset_ = sampleOffset;
 }
 
+auto SubEngine::settings() const -> Settings {
+  auto read = [](const EnvelopeLutManager &lut) {
+    return Settings::Lut{lut.getActiveLut(), lut.getDurationMs()};
+  };
+  Settings s;
+  s.amp = read(envLut_);
+  s.freq = read(freqLut_);
+  s.dist = read(distLut_);
+  s.mix = read(mixLut_);
+  for (int n = 1; n <= SubOscillator::numHarmonics; ++n)
+    s.harmonicGains[static_cast<size_t>(n - 1)] = osc_.getHarmonicGain(n);
+  s.shape = osc_.getWaveShape();
+  s.clipType = osc_.getClipType();
+  s.lengthMs = lengthMs_.load();
+  return s;
+}
+
+void SubEngine::applySettings(const Settings &s) {
+  auto write = [](EnvelopeLutManager &lut, const Settings::Lut &src) {
+    lut.setDurationMs(src.durationMs);
+    lut.bake(src.values.data(), EnvelopeLutManager::lutSize);
+  };
+  write(envLut_, s.amp);
+  write(freqLut_, s.freq);
+  write(distLut_, s.dist);
+  write(mixLut_, s.mix);
+  for (int n = 1; n <= SubOscillator::numHarmonics; ++n)
+    osc_.setHarmonicGain(n, s.harmonicGains[static_cast<size_t>(n - 1)]);
+  osc_.setWaveShape(s.shape);
+  osc_.setClipType(s.clipType);
+  lengthMs_.store(s.lengthMs);
+}
+
 void SubEngine::render(juce::AudioBuffer<float> &buffer, int numSamples,
                        bool subPass, double sampleRate) {
   if (!osc_.isActive()) {

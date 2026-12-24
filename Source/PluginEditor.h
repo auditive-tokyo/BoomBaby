@@ -8,6 +8,7 @@
 #include "GUI/MasterFader.h"
 #include "GUI/PanelComponent.h"
 #include "GUI/PresetBar.h"
+#include "GUI/SubPreview.h"
 #include "GUI/WaveformUtils.h"
 #include "PluginProcessor.h"
 
@@ -162,6 +163,7 @@ private:
   DarkComboLAF darkComboLAF;
   // ── SUB展開パネル: Oscノブ行 / 波形選択 / Length（まとめて管理） ──
   struct SubUI {
+    SubPreview preview;
     std::array<CustomSlider, 8> knobs;
     std::array<juce::Label, 8> knobLabels;
     UIConstants::LabelSelector saturateClipType{{"Soft", "Hard", "Tube"},

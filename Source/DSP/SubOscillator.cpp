@@ -185,6 +185,12 @@ void SubOscillator::setHarmonicGain(int n, float gain) {
     harmonicGains[static_cast<size_t>(n - 1)].store(gain);
 }
 
+float SubOscillator::getHarmonicGain(int n) const {
+  return (n >= 1 && n <= numHarmonics)
+             ? harmonicGains[static_cast<size_t>(n - 1)].load()
+             : 0.0f;
+}
+
 // ────────────────────────────────────────────────────
 // readTable — テーブルから線形補間で1サンプル
 // ────────────────────────────────────────────────────

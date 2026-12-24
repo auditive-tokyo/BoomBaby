@@ -148,15 +148,17 @@ struct RenderedWave {
   std::vector<float> samples;
   double sampleRate = 44100.0;
 
-  /// 区間 [startSec, endSec] の振れ幅 {min, max}。0 を必ず含む。
+  /// 時刻 sec の値（線形補間、波形の外は 0）
+  float valueAt(float sec) const {
+    return at(static_cast<double>(sec) * sampleRate);
+  }
+
+  /// 区間 [startSec, endSec] の {min, max}。
   /// 区間がサンプル間隔より短くても途切れないよう、両端は線形補間で読む。
-  std::pair<float, float> range(float startSec, float endSec) const {
+  std::pair<float, float> extent(float startSec, float endSec) const {
     const double p0 = static_cast<double>(startSec) * sampleRate;
     const double p1 = static_cast<double>(endSec) * sampleRate;
-    const float a = at(p0);
-    const float b = at(p1);
-    float mn = std::min({0.0f, a, b});
-    float mx = std::max({0.0f, a, b});
+    auto [mn, mx] = std::minmax({at(p0), at(p1)});
     const auto last = std::min(static_cast<double>(samples.size()), p1);
     for (auto i = static_cast<std::size_t>(std::max(0.0, std::ceil(p0)));
          static_cast<double>(i) < last; ++i) {
@@ -164,6 +166,12 @@ struct RenderedWave {
       mx = std::max(mx, samples[i]);
     }
     return {mn, mx};
+  }
+
+  /// extent() を、中央線からの塗り用に 0 を必ず含むよう広げたもの
+  std::pair<float, float> range(float startSec, float endSec) const {
+    const auto [mn, mx] = extent(startSec, endSec);
+    return {std::min(0.0f, mn), std::max(0.0f, mx)};
   }
 
 private:

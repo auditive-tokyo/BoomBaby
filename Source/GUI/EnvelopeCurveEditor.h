@@ -3,15 +3,16 @@
 #include <array>
 #include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <memory>
 #include <optional>
 
-#include "../DSP/SubOscillator.h" // WaveShape enum
+#include "WaveformUtils.h"
 
 class EnvelopeData;
 
 /// Gain / Freq Envelope カーブエディタ
 ///
-/// 波形プレビュー: sin(位相累積(freqHz)) × gainEnv(t) を描画
+/// 波形プレビュー: 各チャンネルの DSP と同じ計算をした波形を描画
 /// オーバーレイ: 編集中のエンベロープ（Gain / Freq / Saturate /
 /// Mix）のカーブ＋制御点
 class EnvelopeCurveEditor : public juce::Component {
@@ -29,11 +30,9 @@ public:
   enum class EditTarget { amp, freq, saturate, mix, clickAmp, directAmp, none };
   void setEditTarget(EditTarget target);
 
-  /// 波形プレビュー用: 選択波形を設定（Sine/Tri/Square/Saw）
-  void setWaveShape(WaveShape shape);
-
-  /// 波形プレビュー用: Mix 値を設定（-1.0〜+1.0）
-  void setPreviewMix(float mix);
+  /// Sub の波形（SubPreview の計算結果）を設定。
+  /// repaint は呼び出し元が責任を持つ
+  void setSubWave(std::shared_ptr<const WaveformUtils::RenderedWave> wave);
 
   /// 区間 [startSec, endSec] の {min, max} を返す関数
   using WaveRangeFn = std::function<std::pair<float, float>(float, float)>;
@@ -60,12 +59,6 @@ public:
 
   /// Noise モード用: fn(timeSec) → 振幅 0〜1 を返す。±env の帯として描画。
   void setClickNoiseEnvProvider(std::function<float(float)> fn);
-
-  /// 波形プレビュー用: Tone1〜Tone4 倍音ゲインを設定（harmonicNum: 1〜4）
-  void setPreviewHarmonicGain(int harmonicNum, float gain);
-
-  /// 表示するサイン波のサイクル数を設定
-  void setDisplayCycles(float cycles);
 
   /// エンベロープの表示期間（ms）を設定
   void setDisplayDurationMs(float ms);
@@ -142,9 +135,6 @@ private:
     static void envelopeOverlay(const EnvelopeCurveEditor &e, juce::Graphics &g,
                                 const CoordMapper &c);
     static void timeline(juce::Graphics &g, const CoordMapper &c, float totalH);
-    /// Mix + 波形選択に応じた1サンプルを返す
-    static float previewWaveValue(const EnvelopeCurveEditor &e, float sinVal,
-                                  float mix, float phase);
     /// ホバー / ドラッグ中ポイントの値ツールチップを描画
     static void pointTooltip(const EnvelopeCurveEditor &e, juce::Graphics &g,
                              const CoordMapper &c);
@@ -163,14 +153,8 @@ private:
   EditTarget editTarget = EditTarget::amp;
   float displayDurationMs = 300.0f;
 
-  // ── Sub 波形プレビュー設定 ──
-  struct WavePreview {
-    WaveShape shape = WaveShape::Sine;
-    float mix = 0.0f;
-    std::array<float, 4> harmonicGains = {0.0f, 0.0f, 0.0f, 0.0f};
-    float displayCycles = 4.0f;
-  };
-  WavePreview wavePreview_;
+  // ── Sub 波形プレビュー ──
+  std::shared_ptr<const WaveformUtils::RenderedWave> subWave_;
 
   struct DragState {
     int pointIndex{-1};

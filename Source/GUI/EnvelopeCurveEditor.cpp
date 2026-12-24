@@ -10,27 +10,6 @@
 
 namespace {
 
-// 位相から波形サンプル値を返す（プレビュー用算術式）
-float shapeOscValue(WaveShape shape, float phase) {
-  const float twoPi = juce::MathConstants<float>::twoPi;
-  float p = std::fmod(phase, twoPi);
-  if (p < 0.0f)
-    p += twoPi;
-
-  switch (shape) {
-    using enum WaveShape;
-  case Tri:
-    return std::asin(std::sin(phase)) * (2.0f / juce::MathConstants<float>::pi);
-  case Square:
-    return p < juce::MathConstants<float>::pi ? 1.0f : -1.0f;
-  case Saw:
-    return (p / juce::MathConstants<float>::pi) - 1.0f;
-  case Sine:
-  default:
-    return std::sin(phase);
-  }
-}
-
 // 現在の編集対象に応じた値の {min, max}
 std::pair<float, float> editValueRange(EnvelopeCurveEditor::EditTarget target) {
   using enum EnvelopeCurveEditor::EditTarget;
@@ -178,70 +157,39 @@ void EnvelopeCurveEditor::PaintHelper::waveform(const EnvelopeCurveEditor &e,
                                                 juce::Graphics &g,
                                                 const CoordMapper &c,
                                                 float centreY) {
+  if (e.subWave_ == nullptr)
+    return;
+
   const auto numPixels = static_cast<int>(c.w);
-  const auto &ampEnv = *e.envDatas_[0];
-  const auto &freqEnv = *e.envDatas_[1];
-  const auto &distEnv = *e.envDatas_[2];
-  const auto &mixEnv = *e.envDatas_[3];
-  const bool hasAmpPoints = ampEnv.isEnvelopeControlled();
-  const bool hasFreqPoints = freqEnv.isEnvelopeControlled();
-  const bool hasMixPoints = mixEnv.isEnvelopeControlled();
-  const bool hasDistPoints = distEnv.isEnvelopeControlled();
+  const float dtSec = (c.durationMs / 1000.0f) / c.w;
 
   juce::Path fillPath;
   juce::Path waveLine;
   fillPath.startNewSubPath(0.0f, centreY);
 
-  float phase = 0.0f;
-  const float dtMs = c.durationMs / c.w;
+  auto toY = [&](float value) {
+    return juce::jlimit(0.0f, c.plotH, centreY - value * centreY);
+  };
+  auto addPoint = [&](float x, float value) {
+    fillPath.lineTo(x, toY(value));
+    waveLine.lineTo(x, toY(value));
+  };
 
-  constexpr float fadeOutMs = 5.0f;
-  const float fadeStartMs = std::max(0.0f, c.durationMs - fadeOutMs);
-
+  // 1 ピクセルごとに値をつなぐ。ピクセルの途中に山や谷があるとき
+  // （高い周波数）は、それも頂点に加えて振幅を取りこぼさないようにする
+  float current = e.subWave_->valueAt(0.0f);
+  waveLine.startNewSubPath(0.0f, toY(current));
   for (int i = 0; i <= numPixels; ++i) {
     const auto x = static_cast<float>(i);
-    const float timeMs = x * dtMs;
-
-    const float hz =
-        hasFreqPoints ? freqEnv.evaluate(timeMs) : freqEnv.getValue();
-    if (i > 0)
-      phase += hz * (dtMs / 1000.0f) * juce::MathConstants<float>::twoPi;
-
-    const float mix =
-        hasMixPoints ? mixEnv.evaluate(timeMs) : e.wavePreview_.mix;
-
-    const float sinVal = std::sin(phase);
-    float waveVal = PaintHelper::previewWaveValue(e, sinVal, mix, phase);
-
-    // Saturate: tanh ソフトクリップ（drive01=0〜1 → driveAmount=1〜10）
-    // make-up gain で drive に依らずピーク振幅を一定に保つ
-    if (const float drive01 =
-            hasDistPoints ? distEnv.evaluate(timeMs) : distEnv.getValue();
-        drive01 > 0.001f) {
-      const float driveAmount = 1.0f + drive01 * 9.0f;
-      waveVal = std::tanh(waveVal * driveAmount) / std::tanh(driveAmount);
-    }
-
-    // Gain: 振幅
-    const float amplitude =
-        hasAmpPoints ? ampEnv.evaluate(timeMs) : ampEnv.getValue();
-
-    // 末尾 fadeout ゲイン
-    float fadeGain = 1.0f;
-    if (timeMs > fadeStartMs && fadeOutMs > 0.0f) {
-      const float t = (timeMs - fadeStartMs) / fadeOutMs;
-      fadeGain = 0.5f * (1.0f + std::cos(t * juce::MathConstants<float>::pi));
-    }
-
-    const float scaledAmp = std::min(amplitude, 2.0f) * centreY * fadeGain;
-    const float y = juce::jlimit(0.0f, c.plotH, centreY - waveVal * scaledAmp);
-
-    fillPath.lineTo(x, y);
-
-    if (i == 0)
-      waveLine.startNewSubPath(x, y);
-    else
-      waveLine.lineTo(x, y);
+    const float next = e.subWave_->valueAt((x + 1.0f) * dtSec);
+    const auto [mn, mx] =
+        e.subWave_->extent(x * dtSec, (x + 1.0f) * dtSec);
+    addPoint(x, current);
+    if (mx > std::max(current, next))
+      addPoint(x + 0.5f, mx);
+    if (mn < std::min(current, next))
+      addPoint(x + 0.5f, mn);
+    current = next;
   }
 
   fillPath.lineTo(c.w, centreY);
@@ -266,6 +214,11 @@ void EnvelopeCurveEditor::PaintHelper::waveform(const EnvelopeCurveEditor &e,
 
   g.setColour(juce::Colours::white.withAlpha(0.06f));
   g.drawHorizontalLine(static_cast<int>(centreY), 0.0f, c.w);
+}
+
+void EnvelopeCurveEditor::setSubWave(
+    std::shared_ptr<const WaveformUtils::RenderedWave> wave) {
+  subWave_ = std::move(wave);
 }
 
 void EnvelopeCurveEditor::setDirectProvider(WaveRangeFn fn) {
@@ -529,47 +482,6 @@ void EnvelopeCurveEditor::PaintHelper::clickSampleWave(
   }
 }
 
-void EnvelopeCurveEditor::setWaveShape(WaveShape shape) {
-  if (wavePreview_.shape != shape) {
-    wavePreview_.shape = shape;
-    repaint();
-  }
-}
-
-void EnvelopeCurveEditor::setPreviewMix(float mix) {
-  const float clamped = juce::jlimit(-1.0f, 1.0f, mix);
-  if (std::abs(wavePreview_.mix - clamped) > 1e-6f) {
-    wavePreview_.mix = clamped;
-    repaint();
-  }
-}
-
-void EnvelopeCurveEditor::setPreviewHarmonicGain(int harmonicNum, float gain) {
-  if (harmonicNum >= 1 && harmonicNum <= 4) {
-    const auto idx = static_cast<size_t>(harmonicNum - 1);
-    if (std::abs(wavePreview_.harmonicGains[idx] - gain) > 1e-6f) {
-      wavePreview_.harmonicGains[idx] = gain;
-      repaint();
-    }
-  }
-}
-
-float EnvelopeCurveEditor::PaintHelper::previewWaveValue(
-    const EnvelopeCurveEditor &e, float sinVal, float mix, float phase) {
-  if (mix <= 0.0f) {
-    if (e.wavePreview_.shape == WaveShape::Sine)
-      return sinVal;
-    return std::lerp(sinVal, shapeOscValue(e.wavePreview_.shape, phase), -mix);
-  }
-  float addVal = 0.0f;
-  for (size_t n = 0; n < 4; ++n) {
-    if (e.wavePreview_.harmonicGains[n] > 0.0f)
-      addVal += e.wavePreview_.harmonicGains[n] *
-                std::sin(phase * static_cast<float>(n + 1));
-  }
-  return std::lerp(sinVal, addVal, mix);
-}
-
 void EnvelopeCurveEditor::PaintHelper::envelopeOverlay(
     const EnvelopeCurveEditor &e, juce::Graphics &g, const CoordMapper &c) {
   if (!e.editEnvData->hasPoints() || e.editTarget == EditTarget::none)
@@ -741,11 +653,6 @@ void EnvelopeCurveEditor::PaintHelper::timeline(juce::Graphics &g,
                                       totalH - c.plotH - 2.0f),
                juce::Justification::centredTop, false);
   }
-}
-
-void EnvelopeCurveEditor::setDisplayCycles(float cycles) {
-  wavePreview_.displayCycles = cycles;
-  repaint();
 }
 
 void EnvelopeCurveEditor::setDisplayDurationMs(float ms) {

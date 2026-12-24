@@ -150,8 +150,6 @@ void BoomBabyAudioProcessorEditor::onEnvelopeChanged() {
     envDatas.freq.setDefaultValue(hz);
     subUI.knobs[1].setValue(hz, juce::dontSendNotification);
     syncParam(ParamIDs::subFreq, hz, true);
-    envelopeCurveEditor.setDisplayCycles(
-        hz * envelopeCurveEditor.getDisplayDurationMs() / 1000.0f);
   }
 
   // Saturate
@@ -176,7 +174,6 @@ void BoomBabyAudioProcessorEditor::onEnvelopeChanged() {
     envDatas.mix.setDefaultValue(v);
     subUI.knobs[2].setValue(v * 100.0, juce::dontSendNotification);
     syncParam(ParamIDs::subMix, v * 100.0f, true);
-    envelopeCurveEditor.setPreviewMix(v);
   }
 
   // Click Amp
@@ -740,16 +737,18 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
   clickUI.repaintOrRefreshFn();
   refreshDirectProvider();
 
-  // Sub: tone1-4 の DSP + プレビュー同期（silent 復元では onValueChange
-  // 不発火）
+  // Sub: tone1-4 の DSP 同期（silent 復元では onValueChange 不発火）
   for (int i = 0; i < 4; ++i) {
     const auto gain =
         static_cast<float>(
             subUI.knobs[static_cast<std::size_t>(i + 4)].getValue()) /
         100.0f;
     processorRef.subEngine().oscillator().setHarmonicGain(i + 1, gain);
-    envelopeCurveEditor.setPreviewHarmonicGain(i + 1, gain);
   }
+  // Sub の波形は毎回 DSP の現在の設定と比べ、変わっていれば計算し直す。
+  // つまみやエンベロープの操作もここで反映される
+  envelopeCurveEditor.setSubWave(
+      subUI.preview.get(processorRef.subEngine(), previewSampleRate()));
   envelopeCurveEditor.repaint();
 }
 

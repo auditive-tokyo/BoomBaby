@@ -2,8 +2,10 @@
 
 #include "EnvelopeLutManager.h"
 #include "SubOscillator.h"
+#include <array>
 #include <atomic>
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <tuple>
 #include <vector>
 
 /// Sub チャンネルの DSP を一括管理するエンジン。
@@ -26,6 +28,36 @@ public:
   // ── UI→DSP setter（スレッドセーフ） ──
   void setGainDb(float db) { gainDb_.store(db); }
   void setLengthMs(float ms) { lengthMs_.store(ms); }
+
+  // ── 設定の複製（波形プレビュー用） ──
+  /// 音色を決める設定一式。フェーダーのゲインは含まない。
+  /// 音に影響する設定を足したら、ここにも足すこと。
+  struct Settings {
+    struct Lut {
+      std::array<float, EnvelopeLutManager::lutSize> values{};
+      float durationMs = 0.0f;
+      bool operator==(const Lut &o) const {
+        return std::tie(values, durationMs) ==
+               std::tie(o.values, o.durationMs);
+      }
+    };
+    Lut amp;
+    Lut freq;
+    Lut dist;
+    Lut mix;
+    std::array<float, SubOscillator::numHarmonics> harmonicGains{};
+    WaveShape shape = WaveShape::Sine;
+    int clipType = 0;
+    float lengthMs = 300.0f;
+    bool operator==(const Settings &o) const {
+      return std::tie(amp, freq, dist, mix, harmonicGains, shape, clipType,
+                      lengthMs) == std::tie(o.amp, o.freq, o.dist, o.mix,
+                                            o.harmonicGains, o.shape,
+                                            o.clipType, o.lengthMs);
+    }
+  };
+  Settings settings() const;
+  void applySettings(const Settings &s);
 
   // ── 委譲先アクセサ ──
   EnvelopeLutManager &envLut() noexcept { return envLut_; }

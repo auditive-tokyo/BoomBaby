@@ -125,14 +125,9 @@ void BoomBabyAudioProcessorEditor::setupSubKnobsRow() {
     syncParam(ParamIDs::subFreq, hz, true);
     bakeLut(envDatas.freq, processorRef.subEngine().freqLut(),
             envelopeCurveEditor.getDisplayDurationMs());
-    const float cycles =
-        hz * envelopeCurveEditor.getDisplayDurationMs() / 1000.0f;
-    envelopeCurveEditor.setDisplayCycles(cycles);
     envelopeCurveEditor.repaint();
   };
   constexpr float initHz = 200.0f;
-  envelopeCurveEditor.setDisplayCycles(
-      initHz * envelopeCurveEditor.getDisplayDurationMs() / 1000.0f);
   bakeLut(envDatas.freq, processorRef.subEngine().freqLut(),
           envelopeCurveEditor.getDisplayDurationMs());
   envDatas.freq.addPoint(0.0f, initHz);
@@ -192,7 +187,7 @@ void BoomBabyAudioProcessorEditor::setupSubKnobsRow() {
               true);
     bakeLut(envDatas.mix, processorRef.subEngine().mixLut(),
             envelopeCurveEditor.getDisplayDurationMs());
-    envelopeCurveEditor.setPreviewMix(v);
+    envelopeCurveEditor.repaint();
   };
   envDatas.mix.setDefaultValue(0.0f);
   bakeLut(envDatas.mix, processorRef.subEngine().mixLut(),
@@ -251,7 +246,6 @@ void BoomBabyAudioProcessorEditor::setupSubKnobsRow() {
       const auto gain =
           static_cast<float>(subUI.knobs[idx].getValue()) / 100.0f;
       processorRef.subEngine().oscillator().setHarmonicGain(harmonicNum, gain);
-      envelopeCurveEditor.setPreviewHarmonicGain(harmonicNum, gain);
       static constexpr std::array<const char *, 4> kToneIDs = {
           ParamIDs::subTone1, ParamIDs::subTone2, ParamIDs::subTone3,
           ParamIDs::subTone4};
@@ -259,7 +253,6 @@ void BoomBabyAudioProcessorEditor::setupSubKnobsRow() {
                 static_cast<float>(subUI.knobs[idx].getValue()));
     };
     processorRef.subEngine().oscillator().setHarmonicGain(harmonicNum, 0.25f);
-    envelopeCurveEditor.setPreviewHarmonicGain(harmonicNum, 0.25f);
   }
 
   // InfoBox descriptions
@@ -307,7 +300,6 @@ void BoomBabyAudioProcessorEditor::setupWaveShapeCombo() {
       break;
     }
     processorRef.subEngine().oscillator().setWaveShape(shape);
-    envelopeCurveEditor.setWaveShape(shape);
     syncParam(ParamIDs::subWaveShape,
               static_cast<float>(subUI.wave.combo.getSelectedId() - 1));
   };

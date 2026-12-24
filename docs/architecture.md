@@ -47,6 +47,7 @@
 │   ├── PresetBar.h            // プリセットバー UI（[◀] 名前 [▶] [Save]、ヘッダオンリー）
 │   ├── SampleChooserUtils.h   // サンプル選択ファイルチューザーユーティリティ（ヘッダオンリー）
 │   ├── SubParams.cpp          // Sub パネル UI セットアップ / レイアウト
+│   ├── SubPreview.h           // Sub の波形プレビュー（表示用の SubEngine をオフラインで鳴らす、ヘッダオンリー）
 │   ├── UIConstants.h          // UI定数集約（色・レイアウト寸法・LabelSelector・SlopeSelector 等）
 │   └── WaveformUtils.h        // 波形プレビュー計算（DSP と同じ順でオーディオレート処理、Click/Direct 共通、ヘッダオンリー）
 ├── ParamIDs.h                 // APVTSパラメーターID定数集約（ヘッダオンリー）
@@ -63,7 +64,9 @@
 - Direct と Click（Sample モード）の波形は、`WaveformUtils.h` で実サンプルを DSP と同じ順（ピッチ → Saturator → HPF → LPF → Saturator）、同じサンプルレートで処理してから、ピクセルごとの min/max を取って描く。
 - **min/max にフィルタを掛けない。** 実際の周波数とは関係のない処理になり、フィルタの効きも位相も正しく表示されない。
 - `DirectEngine` / `ClickEngine` の `processFilterChain` を変えたら、`WaveformUtils::FilterChain` も合わせる。`Tests/TestWaveformUtils.cpp` で両者の一致を確かめている。
-- Amp エンベロープは `EnvelopeCurveEditor` の描画時に掛ける。
+- Sub の波形は、`SubPreview` が表示用の `SubEngine` を再生中のエンジンと同じ設定で鳴らして作る。Sub の音に影響する設定を足したら、`SubEngine::Settings` にも足す（足さないと表示に反映されない）。
+- Click の Noise モードは波形ではなく、振れ幅の目安を帯で描く。
+- Direct / Click の Amp エンベロープは `EnvelopeCurveEditor` の描画時に掛ける。
 
 ## 描画方針
 

@@ -54,6 +54,7 @@ target_sources(BoomBaby
         Source/GUI/MasterFader.cpp
         Source/GUI/WaveformUtils.h
         Source/GUI/SampleChooserUtils.h
+        Source/GUI/SubPreview.h
         Source/GUI/ClickModeStateUtils.h
         Source/GUI/PresetBar.h
         Source/PresetManager.h
@@ -157,6 +158,7 @@ target_sources(BoomBabyTests PRIVATE
     Tests/TestPluginProcessor.cpp
     Tests/TestEnvelopeData.cpp
     Tests/TestWaveformUtils.cpp
+    Tests/TestSubPreview.cpp
 )
 target_compile_definitions(BoomBabyTests PRIVATE
     JUCE_USE_CURL=0
