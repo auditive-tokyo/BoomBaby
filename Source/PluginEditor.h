@@ -8,6 +8,7 @@
 #include "GUI/MasterFader.h"
 #include "GUI/PanelComponent.h"
 #include "GUI/PresetBar.h"
+#include "GUI/StartControl.h"
 #include "GUI/SubPreview.h"
 #include "GUI/WaveformUtils.h"
 #include "PluginProcessor.h"
@@ -176,6 +177,7 @@ private:
       juce::Label label;
       CustomSlider slider;
     } length;
+    StartControl phase; ///< 開始位相
   };
   SubUI subUI;
 
@@ -222,6 +224,7 @@ private:
       juce::String loadedFilePath;
       std::unique_ptr<juce::FileChooser> fileChooser;
       WaveformUtils::SamplePreview preview;
+      StartControl start; ///< サンプルの開始位置
       KnobUI pitch;
       KnobUI amp; ///< 0〜200% 振幅スケーラー（Sub の Amp と同等）
       KnobUI decay; ///< Noiseモードの Decay と完全別管理（初期値 = Sub length）
@@ -265,6 +268,7 @@ private:
       juce::String loadedFilePath;
       std::unique_ptr<juce::FileChooser> fileChooser;
       WaveformUtils::SamplePreview preview;
+      StartControl start; ///< サンプルの開始位置
     };
     SampleData sample; // 3
     // ── 上段ノブ ──

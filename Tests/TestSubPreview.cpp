@@ -37,6 +37,7 @@ void configure(SubEngine &e, WaveShape shape, int clipType, float mixTo) {
   e.oscillator().setWaveShape(shape);
   e.oscillator().setClipType(clipType);
   e.setLengthMs(200.0f);
+  e.setStartPhaseDeg(225.0f);
 }
 
 std::vector<float> play(SubEngine &e, int numSamples) {
@@ -113,6 +114,8 @@ TEST_CASE("SubPreview: caches until the sound changes", "[sub_preview]") {
   expectRebuilt("harmonic gain", kRate);
   live.setLengthMs(150.0f);
   expectRebuilt("length", kRate);
+  live.setStartPhaseDeg(90.0f);
+  expectRebuilt("start phase", kRate);
   bakeRamp(live.envLut(), 0.5f, 0.0f, 150.0f);
   expectRebuilt("amp", kRate);
   bakeRamp(live.freqLut(), 80.0f, 40.0f, 150.0f);

@@ -28,6 +28,8 @@ public:
   // ── UI→DSP setter（スレッドセーフ） ──
   void setGainDb(float db) { gainDb_.store(db); }
   void setLengthMs(float ms) { lengthMs_.store(ms); }
+  /// 開始位相（0〜360°）。次の発音から効く
+  void setStartPhaseDeg(float deg) { startPhaseDeg_.store(deg); }
 
   // ── 設定の複製（波形プレビュー用） ──
   /// 音色を決める設定一式。フェーダーのゲインは含まない。
@@ -49,11 +51,12 @@ public:
     WaveShape shape = WaveShape::Sine;
     int clipType = 0;
     float lengthMs = 300.0f;
+    float startPhaseDeg = 0.0f;
     bool operator==(const Settings &o) const {
       return std::tie(amp, freq, dist, mix, harmonicGains, shape, clipType,
-                      lengthMs) == std::tie(o.amp, o.freq, o.dist, o.mix,
-                                            o.harmonicGains, o.shape,
-                                            o.clipType, o.lengthMs);
+                      lengthMs, startPhaseDeg) ==
+             std::tie(o.amp, o.freq, o.dist, o.mix, o.harmonicGains, o.shape,
+                      o.clipType, o.lengthMs, o.startPhaseDeg);
     }
   };
   Settings settings() const;
@@ -79,7 +82,9 @@ private:
   std::vector<float> scratchBuffer_;
   float noteTimeSamples_{0.0f};
   int startOffset_{0};
+  bool fadeIn_{false}; ///< 途中の位相から始めたノートだけ true
 
   std::atomic<float> gainDb_{0.0f};
   std::atomic<float> lengthMs_{300.0f};
+  std::atomic<float> startPhaseDeg_{0.0f};
 };

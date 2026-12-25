@@ -1,4 +1,5 @@
 #include "SubEngine.h"
+#include "StartFade.h"
 #include <cmath>
 
 void SubEngine::prepareToPlay(double sampleRate, int samplesPerBlock) {
@@ -13,7 +14,9 @@ void SubEngine::prepareToPlay(double sampleRate, int samplesPerBlock) {
 }
 
 void SubEngine::triggerNote(int sampleOffset) {
-  osc_.triggerNote();
+  const float startPhase = startPhaseDeg_.load() / 360.0f;
+  osc_.triggerNote(startPhase);
+  fadeIn_ = startPhase > 0.0f && startPhase < 1.0f;
   noteTimeSamples_ = 0.0f;
   startOffset_ = sampleOffset;
 }
@@ -32,6 +35,7 @@ auto SubEngine::settings() const -> Settings {
   s.shape = osc_.getWaveShape();
   s.clipType = osc_.getClipType();
   s.lengthMs = lengthMs_.load();
+  s.startPhaseDeg = startPhaseDeg_.load();
   return s;
 }
 
@@ -49,6 +53,7 @@ void SubEngine::applySettings(const Settings &s) {
   osc_.setWaveShape(s.shape);
   osc_.setClipType(s.clipType);
   lengthMs_.store(s.lengthMs);
+  startPhaseDeg_.store(s.startPhaseDeg);
 }
 
 void SubEngine::render(juce::AudioBuffer<float> &buffer, int numSamples,
@@ -97,6 +102,9 @@ void SubEngine::render(juce::AudioBuffer<float> &buffer, int numSamples,
       const float t = (noteTimeMs - fadeStartMs) / fadeOutMs;
       fadeGain = 0.5f * (1.0f + std::cos(t * juce::MathConstants<float>::pi));
     }
+
+    if (fadeIn_)
+      fadeGain *= StartFade::gain(static_cast<double>(noteTimeMs));
 
     // 各エンベロープの、この時刻での値
     osc_.setFrequencyHz(

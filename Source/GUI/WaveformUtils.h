@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../DSP/Saturator.h"
+#include "../DSP/StartFade.h"
 
 #include <algorithm>
 #include <array>
@@ -141,9 +142,11 @@ struct PreviewSettings {
   double sampleRate = 44100.0; ///< 出力（ホスト）のサンプルレート
   float pitchSemitones = 0.0f;
   float durationMs = 300.0f; ///< Decay。これより後ろは処理しない
+  float startMs = 0.0f;      ///< サンプルの開始位置（頭を削る長さ）
   bool operator==(const PreviewSettings &o) const {
-    return std::tie(chain, sampleRate, pitchSemitones, durationMs) ==
-           std::tie(o.chain, o.sampleRate, o.pitchSemitones, o.durationMs);
+    return std::tie(chain, sampleRate, pitchSemitones, durationMs, startMs) ==
+           std::tie(o.chain, o.sampleRate, o.pitchSemitones, o.durationMs,
+                    o.startMs);
   }
 };
 
@@ -189,7 +192,8 @@ private:
   }
 };
 
-/// サンプルを DSP と同じ手順（ピッチ → Drive → HPF → LPF → 安全用リミット）で処理する。
+/// サンプルを DSP と同じ手順で処理する
+/// （開始位置 → ピッチ → Drive → HPF → LPF → 安全用リミット）。
 /// Amp エンベロープとフェードアウトは含まない（描画側で掛ける）。
 inline RenderedWave renderSample(const juce::AudioBuffer<float> &source,
                                  double sourceRate,
@@ -215,15 +219,21 @@ inline RenderedWave renderSample(const juce::AudioBuffer<float> &source,
 
   const float *srcL = source.getReadPointer(0);
   const float *srcR = source.getReadPointer(1);
-  double playhead = 0.0;
+  const double start =
+      static_cast<double>(settings.startMs) * 0.001 * sourceRate;
+  double playhead = start;
   for (auto &out : wave.samples) {
     float l = 0.0f;
     float r = 0.0f;
     if (playhead < static_cast<double>(srcLen - 1)) {
       const auto i = static_cast<int>(playhead);
       const auto frac = static_cast<float>(playhead - static_cast<double>(i));
-      l = std::lerp(srcL[i], srcL[i + 1], frac);
-      r = std::lerp(srcR[i], srcR[i + 1], frac);
+      const float gain =
+          start > 0.0
+              ? StartFade::gain((playhead - start) * 1000.0 / sourceRate)
+              : 1.0f;
+      l = std::lerp(srcL[i], srcL[i + 1], frac) * gain;
+      r = std::lerp(srcR[i], srcR[i + 1], frac) * gain;
       playhead += playRate;
     }
     out = (chain.process(0, l) + chain.process(1, r)) * 0.5f;

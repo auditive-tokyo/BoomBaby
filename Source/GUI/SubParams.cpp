@@ -74,6 +74,23 @@ void BoomBabyAudioProcessorEditor::setupLengthBox() {
   addAndMakeVisible(subUI.length.slider);
 
   InfoBox::setInfo(subUI.length.slider, InfoText::subLength);
+
+  // ── 開始位相（見出し行の右側） ──
+  auto &phase = subUI.phase;
+  phase.setup("phase:", UIConstants::Colours::subArc);
+  phase.slider.setRange(0.0, 360.0, 1.0);
+  phase.slider.textFromValueFunction = [](double v) {
+    return juce::String(juce::roundToInt(v)) + juce::String::fromUTF8("°");
+  };
+  phase.slider.updateText();
+  phase.slider.onValueChange = [this] {
+    const auto deg = static_cast<float>(subUI.phase.slider.getValue());
+    processorRef.subEngine().setStartPhaseDeg(deg);
+    syncParam(ParamIDs::subPhase, deg);
+  };
+  addAndMakeVisible(phase.label);
+  addAndMakeVisible(phase.slider);
+  InfoBox::setInfo(phase.slider, InfoText::subPhase);
 }
 
 // ────────────────────────────────────────────────────

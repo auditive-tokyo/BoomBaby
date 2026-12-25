@@ -405,6 +405,55 @@ TEST_CASE("startup - saved session replaces the built-in preset",
 }
 
 // ─────────────────────────────────────────────────────────────────
+// 開始位置
+// ─────────────────────────────────────────────────────────────────
+
+// 開始位置が保存・復元され、開始位置を持たない以前のデータを読むと
+// 前の値が残らずに 0 へ戻ることを確認する
+TEST_CASE("start positions - restored, and reset by older states",
+          "[PluginProcessor]") {
+  constexpr std::array ids{ParamIDs::subPhase, ParamIDs::directStart,
+                           ParamIDs::clickSampleStart};
+  BoomBabyAudioProcessor p;
+  prepare(p);
+  auto value = [&p](const char *id) {
+    return p.getAPVTS().getRawParameterValue(id)->load();
+  };
+
+  // 起動時の音（以前に作ったプリセット）では 0
+  juce::MemoryBlock older;
+  p.getStateInformation(older);
+  auto olderXml = juce::AudioProcessor::getXmlFromBinary(
+      older.getData(), static_cast<int>(older.getSize()));
+  REQUIRE(olderXml != nullptr);
+  for (const auto *id : ids) {
+    CHECK(value(id) == 0.0f);
+    auto *child = olderXml->getChildByAttribute("id", id);
+    REQUIRE(child != nullptr);
+    olderXml->removeChildElement(child, true);
+  }
+  juce::AudioProcessor::copyXmlToBinary(*olderXml, older);
+
+  for (const auto *id : ids) {
+    auto *param = p.getAPVTS().getParameter(id);
+    param->setValueNotifyingHost(param->convertTo0to1(15.0f));
+  }
+  CHECK(p.subEngine().settings().startPhaseDeg == 15.0f);
+  juce::MemoryBlock saved;
+  p.getStateInformation(saved);
+
+  p.setStateInformation(older.getData(), static_cast<int>(older.getSize()));
+  for (const auto *id : ids)
+    CHECK(value(id) == 0.0f);
+  CHECK(p.subEngine().settings().startPhaseDeg == 0.0f);
+
+  p.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+  for (const auto *id : ids)
+    CHECK_THAT(value(id), WithinAbs(15.0f, 1e-3f));
+  CHECK(p.subEngine().settings().startPhaseDeg == 15.0f);
+}
+
+// ─────────────────────────────────────────────────────────────────
 // その他のカバレッジ
 // ─────────────────────────────────────────────────────────────────
 

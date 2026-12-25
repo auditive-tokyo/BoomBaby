@@ -102,6 +102,19 @@ void BoomBabyAudioProcessorEditor::setupDirectParams() {
   styleKnobLabelDirect(directUI.pitch.label, "Pitch", knobFont);
   addAndMakeVisible(directUI.pitch.label);
 
+  // Start: サンプルの開始位置（見出し行の右側）
+  auto &start = directUI.sample.start;
+  start.setup("start:", UIConstants::Colours::directArc);
+  start.setSampleStartRange();
+  start.slider.onValueChange = [this] {
+    const auto ms = static_cast<float>(directUI.sample.start.slider.getValue());
+    processorRef.directEngine().sampler().setStartMs(ms);
+    syncParam(ParamIDs::directStart, ms);
+    refreshDirectProvider();
+  };
+  addAndMakeVisible(start.label);
+  addAndMakeVisible(start.slider);
+
   // Amp: 0 〜 200%（LUT 経由で DSP へ反映 — Click の Amp と同一方式）
   styleDirectKnob(directUI.amp.slider, directKnobLAF);
   directUI.amp.slider.setRange(0.0, 200.0, 0.1);
@@ -367,6 +380,7 @@ void BoomBabyAudioProcessorEditor::setupDirectParams() {
   // InfoBox descriptions
   InfoBox::setInfo(directUI.modeCombo, InfoText::directMode);
   InfoBox::setInfo(directUI.pitch.slider, InfoText::directPitch);
+  InfoBox::setInfo(directUI.sample.start.slider, InfoText::directStart);
   InfoBox::setInfo(directUI.amp.slider, InfoText::directAmp);
   InfoBox::setInfo(directUI.saturator.driveSlider, InfoText::directDrive);
   InfoBox::setInfo(directUI.saturator.clipType, InfoText::directClipType);
@@ -498,6 +512,8 @@ void BoomBabyAudioProcessorEditor::DirectUI::applyPassthroughVisibility(
   // Pitch ⇔ Threshold 表示切り替え
   pitch.slider.setVisible(!isPassthrough);
   pitch.label.setVisible(!isPassthrough);
+  // 入力の先読みはできないので、開始位置はサンプルのときだけ
+  sample.start.setVisible(!isPassthrough);
   threshold.slider.setVisible(isPassthrough);
   threshold.label.setVisible(isPassthrough);
 
@@ -533,7 +549,8 @@ void BoomBabyAudioProcessorEditor::refreshDirectProvider() {
       {WaveformUtils::readChainSettings(directUI.hpf, directUI.lpf,
                                         directUI.saturator),
        previewSampleRate(),
-       static_cast<float>(directUI.pitch.slider.getValue()), decayMs});
+       static_cast<float>(directUI.pitch.slider.getValue()), decayMs,
+       static_cast<float>(directUI.sample.start.slider.getValue())});
 
   // Amp（ノブ / エンベロープ）は描画側で掛ける
   envelopeCurveEditor.setDirectProvider(

@@ -116,13 +116,17 @@ int SubOscillator::bandIndexForFreq(float hz) {
 // ────────────────────────────────────────────────────
 // triggerNote / stopNote
 // ────────────────────────────────────────────────────
-void SubOscillator::triggerNote() {
+void SubOscillator::triggerNote(float startPhase) {
+  const float cycle = startPhase - std::floor(startPhase); // 360° は 0° と同じ
   active = true;
-  currentIndex = 0.0f;
+  currentIndex = cycle * static_cast<float>(tableSize);
   drive_.reset();
-  // Tone1〜Tone4 位相リセット
-  for (auto &h : harmonics)
-    h.phase = 0.0f;
+  // Tone1〜Tone4 の位相も、基音に合わせて倍音の次数分だけ進める
+  for (int n = 0; n < numHarmonics; ++n) {
+    const float c = cycle * static_cast<float>(n + 1);
+    harmonics[static_cast<size_t>(n)].phase =
+        (c - std::floor(c)) * juce::MathConstants<float>::twoPi;
+  }
 }
 
 void SubOscillator::stopNote() {

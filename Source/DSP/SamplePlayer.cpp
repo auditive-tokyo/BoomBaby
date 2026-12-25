@@ -1,4 +1,5 @@
 #include "SamplePlayer.h"
+#include "StartFade.h"
 #include <algorithm>
 
 // ────────────────────────────────────────────────────
@@ -77,6 +78,13 @@ SamplePlayer::LockedView SamplePlayer::lock() noexcept {
   return v;
 }
 
+float SamplePlayer::startGain() const noexcept {
+  if (startSamples_ <= 0.0)
+    return 1.0f;
+  return StartFade::gain((playheadSamples_ - startSamples_) * 1000.0 /
+                         sampleSampleRate_);
+}
+
 float SamplePlayer::readInterpolated(const float *srcData, int srcLen,
                                      double playRate, bool &finished) {
   if (playheadSamples_ >= static_cast<double>(srcLen - 1)) {
@@ -87,7 +95,8 @@ float SamplePlayer::readInterpolated(const float *srcData, int srcLen,
   const int i1 = juce::jmin(i0 + 1, srcLen - 1);
   const auto frac =
       static_cast<float>(playheadSamples_ - static_cast<double>(i0));
-  const float s = srcData[i0] * (1.0f - frac) + srcData[i1] * frac;
+  const float gain = startGain();
+  const float s = (srcData[i0] * (1.0f - frac) + srcData[i1] * frac) * gain;
   playheadSamples_ += playRate;
   return s;
 }
@@ -105,8 +114,9 @@ std::pair<float, float> SamplePlayer::readInterpolatedStereo(const float *srcL,
   const int i1 = juce::jmin(i0 + 1, srcLen - 1);
   const auto frac =
       static_cast<float>(playheadSamples_ - static_cast<double>(i0));
-  const float l = srcL[i0] * (1.0f - frac) + srcL[i1] * frac;
-  const float r = srcR[i0] * (1.0f - frac) + srcR[i1] * frac;
+  const float gain = startGain();
+  const float l = (srcL[i0] * (1.0f - frac) + srcL[i1] * frac) * gain;
+  const float r = (srcR[i0] * (1.0f - frac) + srcR[i1] * frac) * gain;
   playheadSamples_ += playRate;
   return {l, r};
 }

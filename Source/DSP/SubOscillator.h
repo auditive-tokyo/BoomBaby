@@ -22,7 +22,8 @@ public:
   void prepareToPlay(double sampleRate);
 
   /// 発音開始（トリガーのみ、ピッチは setFrequencyHz で制御）
-  void triggerNote();
+  /// @param startPhase 開始位相（0.0〜1.0 = 0〜360°）
+  void triggerNote(float startPhase = 0.0f);
 
   /// 発音停止
   void stopNote();

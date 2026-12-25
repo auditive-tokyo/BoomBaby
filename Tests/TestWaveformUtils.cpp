@@ -108,6 +108,7 @@ template <typename Engine>
 void applySettings(Engine &e, const PreviewSettings &s) {
   e.setGainDb(0.0f);
   e.setPitchSemitones(s.pitchSemitones);
+  e.sampler().setStartMs(s.startMs);
   e.setDriveDb(s.chain.driveDb);
   e.setClipType(s.chain.clipType);
   e.setHpfFreq(s.chain.hpf.freq);
@@ -129,6 +130,7 @@ TEST_CASE("WaveformUtils: preview matches DirectEngine output",
     constexpr std::array drives{0.0f, 2.0f, 12.0f}; // バイパス / 混合 / 全体
     auto settings = makeSettings(i % 3);
     settings.chain.driveDb = drives[static_cast<std::size_t>(i / 3)];
+    settings.startMs = static_cast<float>(i % 2) * 7.3f; // 頭から / 途中から
     DirectEngine engine;
     engine.prepareToPlay(kHostRate, kBlockSize);
     engine.setMaxDurationMs(settings.durationMs);
@@ -148,7 +150,8 @@ TEST_CASE("WaveformUtils: preview matches DirectEngine output",
 TEST_CASE("WaveformUtils: preview matches ClickEngine output",
           "[waveform_utils]") {
   const auto source = makeKick(1.0);
-  const auto settings = makeSettings(0);
+  auto settings = makeSettings(0);
+  settings.startMs = 7.3f;
   ClickEngine engine;
   engine.prepareToPlay(kHostRate, kBlockSize);
   engine.setMode(2);
@@ -253,6 +256,8 @@ TEST_CASE("WaveformUtils: SamplePreview caches by settings",
   s.chain.hpf.freq = 200.0f;
   const auto second = preview.get(s);
   CHECK(second != first);
+  s.startMs = 5.0f;
+  CHECK(preview.get(s) != second);
 
   preview.setSource(
       std::make_shared<juce::AudioBuffer<float>>(makeSine(90.0f, 0.2)),

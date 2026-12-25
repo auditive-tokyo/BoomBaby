@@ -476,6 +476,7 @@ void BoomBabyAudioProcessorEditor::syncUIFromState() {
       static_cast<int>(load(ParamIDs::subWaveShape)) + 1, notify);
   subUI.knobs[0].setValue(load(ParamIDs::subAmp), notify);
   subUI.knobs[1].setValue(load(ParamIDs::subFreq), notify);
+  subUI.phase.slider.setValue(load(ParamIDs::subPhase), notify);
   subUI.knobs[2].setValue(load(ParamIDs::subMix), notify);
   subUI.knobs[3].setValue(load(ParamIDs::subSatDrive), notify);
   subUI.saturateClipType.setSelected(
@@ -505,6 +506,8 @@ void BoomBabyAudioProcessorEditor::syncUIFromState() {
   }
   clickUI.sample.pitch.slider.setValue(load(ParamIDs::clickSamplePitch),
                                        notify);
+  clickUI.sample.start.slider.setValue(load(ParamIDs::clickSampleStart),
+                                       notify);
   clickUI.sample.amp.slider.setValue(load(ParamIDs::clickSampleAmp), notify);
   clickUI.sample.decay.slider.setValue(load(ParamIDs::clickSampleDecay),
                                        notify);
@@ -527,6 +530,7 @@ void BoomBabyAudioProcessorEditor::syncUIFromState() {
   const auto directModeIdx = static_cast<int>(load(ParamIDs::directMode));
   directUI.modeCombo.setSelectedId(directModeIdx + 1, notify);
   directUI.pitch.slider.setValue(load(ParamIDs::directPitch), notify);
+  directUI.sample.start.slider.setValue(load(ParamIDs::directStart), notify);
   directUI.amp.slider.setValue(load(ParamIDs::directAmp), notify);
   directUI.saturator.driveSlider.setValue(load(ParamIDs::directDrive), notify);
   directUI.saturator.clipType.setSelected(
@@ -611,6 +615,7 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
   }
   subUI.knobs[0].setValue(load(ParamIDs::subAmp), silent);
   subUI.knobs[1].setValue(load(ParamIDs::subFreq), silent);
+  subUI.phase.slider.setValue(load(ParamIDs::subPhase), silent);
   subUI.knobs[2].setValue(load(ParamIDs::subMix), silent);
   subUI.knobs[3].setValue(load(ParamIDs::subSatDrive), silent);
   subUI.saturateClipType.setSelected(
@@ -656,6 +661,8 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
       static_cast<int>(load(ParamIDs::clickBpf1Slope)))]);
   clickUI.sample.pitch.slider.setValue(load(ParamIDs::clickSamplePitch),
                                        silent);
+  clickUI.sample.start.slider.setValue(load(ParamIDs::clickSampleStart),
+                                       silent);
   clickUI.sample.amp.slider.setValue(load(ParamIDs::clickSampleAmp), silent);
   clickUI.sample.decay.slider.setValue(load(ParamIDs::clickSampleDecay),
                                        silent);
@@ -696,6 +703,7 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
     }
   }
   directUI.pitch.slider.setValue(load(ParamIDs::directPitch), silent);
+  directUI.sample.start.slider.setValue(load(ParamIDs::directStart), silent);
   directUI.amp.slider.setValue(load(ParamIDs::directAmp), silent);
   directUI.saturator.driveSlider.setValue(load(ParamIDs::directDrive), silent);
   directUI.saturator.clipType.setSelected(
@@ -1133,6 +1141,7 @@ void BoomBabyAudioProcessorEditor::resized() {
     subUI.wave.label.setBounds(bottomRow.removeFromLeft(waveLabelW));
     subUI.wave.combo.setBounds(bottomRow);
     layoutSubKnobsRow(contentArea);
+    subUI.phase.layout(b);
   }
 
   // CLICK コンテンツをパネル内に常時配置
@@ -1150,6 +1159,7 @@ void BoomBabyAudioProcessorEditor::resized() {
                                     UIConstants::panelPadding,
                                 b.getHeight() - contentTop - contentBot};
     layoutClickParams(contentArea);
+    clickUI.sample.start.layout(b);
   }
 
   // DIRECT コンテンツをパネル内に常時配置
@@ -1167,5 +1177,6 @@ void BoomBabyAudioProcessorEditor::resized() {
                                     UIConstants::panelPadding,
                                 b.getHeight() - contentTop - contentBot};
     layoutDirectParams(contentArea);
+    directUI.sample.start.layout(b);
   }
 }

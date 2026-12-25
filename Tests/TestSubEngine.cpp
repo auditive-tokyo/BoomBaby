@@ -287,3 +287,40 @@ TEST_CASE("SubEngine: envelope is read without steps", "[sub_engine]") {
     CHECK_THAT(ramped[i], WithinAbs(flat[i] * (1.0f - ms / lengthMs), 2e-6));
   }
 }
+
+// ── 開始位相 ────────────────────────────────────────
+
+// 開始位相を変えた波形が、元の波形をその角度だけ先へ進めたものと一致し、
+// 発音のタイミングは変わらないことを確認する（倍音もずれないこと）
+TEST_CASE("SubEngine: start phase advances the whole waveform",
+          "[sub_engine]") {
+  constexpr float hz = 220.5f;    // 1 周期 = 200 サンプル
+  constexpr int fadeSamples = 45; // 1ms
+  std::array<float, EnvelopeLutManager::lutSize> mix{};
+
+  for (const auto shape : {WaveShape::Tri, WaveShape::Square, WaveShape::Saw})
+    for (const float mixValue : {-1.0f, 1.0f}) {
+      auto render = [&](float deg) {
+        auto eng = makeEngine();
+        setConstantFreqLut(*eng, hz);
+        mix.fill(mixValue);
+        eng->mixLut().bake(mix.data(), EnvelopeLutManager::lutSize);
+        eng->oscillator().setWaveShape(shape);
+        for (int n = 1; n <= SubOscillator::numHarmonics; ++n)
+          eng->oscillator().setHarmonicGain(n, 0.1f * static_cast<float>(n));
+        eng->setStartPhaseDeg(deg);
+        eng->triggerNote(0);
+        return renderOneBlock(*eng);
+      };
+      const auto base = render(0.0f);
+      const auto shifted = render(90.0f);
+      CHECK_THAT(shifted.front(), WithinAbs(0.0f, 1e-6f));
+      float diff = 0.0f;
+      for (int i = fadeSamples; i < kBlockSize - 50; ++i)
+        diff = std::max(diff, std::abs(shifted[static_cast<std::size_t>(i)] -
+                                       base[static_cast<std::size_t>(i + 50)]));
+      CHECK(diff < 0.02f);
+      // 360° は 0° と同じで、フェードインも掛からない
+      CHECK(render(360.0f) == base);
+    }
+}

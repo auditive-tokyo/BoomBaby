@@ -16,6 +16,9 @@ inline constexpr const char *subAmp =
 inline constexpr const char *subFreq =
     "Sub frequency (20-20k Hz)\nEnvelope available - click label to draw."
     "\nKnob greys out when envelope is active.";
+inline constexpr const char *subPhase =
+    "Sub start phase (0-360 deg)\nChanges how the sub lines up with Direct."
+    "\nThe note timing does not move.";
 inline constexpr const char *subMix =
     "Waveform mix: 0 = Sine\n-100 = Tri/SQR/SAW mix\n+100 = Tone mix"
     "\nEnvelope available - click label to draw."
@@ -52,6 +55,8 @@ inline constexpr const char *clickLpfQ = "Low-pass resonance (Q 0.1-18)";
 inline constexpr const char *clickLpfSlope = "LPF slope: 12 / 24 / 48 dB/oct";
 inline constexpr const char *clickSamplePitch =
     "Sample pitch shift (+/-24 semitones)";
+inline constexpr const char *clickSampleStart =
+    "Sample start position (0-20 ms)\nSkips the beginning of the sample.";
 inline constexpr const char *clickSampleAmp =
     "Sample amplitude (0-200%)\nEnvelope available - click label to draw."
     "\nKnob greys out when envelope is active.";
@@ -65,6 +70,9 @@ inline constexpr const char *directMode =
     "Direct source: passthrough or sample";
 inline constexpr const char *directPitch =
     "Sample pitch shift (+/-24 semitones)";
+inline constexpr const char *directStart =
+    "Sample start position (0-20 ms)\nSkips the beginning of the sample to"
+    "\nchange how it lines up with Sub.";
 inline constexpr const char *directAmp =
     "Direct amplitude (0-200%)\nEnvelope available - click label to draw."
     "\nKnob greys out when envelope is active.";

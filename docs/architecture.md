@@ -20,6 +20,7 @@
 │   ├── SamplePlayer.cpp       // サンプル再生エンジン実装
 │   ├── SamplePlayer.h         // サンプル再生エンジン宣言
 │   ├── Saturator.h            // Drive + ClipType 共通 DSP ヘルパー（ヘッダオンリー、Sub/Click/Direct 共用）
+│   ├── StartFade.h            // 途中から鳴らし始めるときの短いフェードイン（ヘッダオンリー、Sub/Click/Direct 共用）
 │   ├── SubEngine.cpp          // Sub DSP 実装（Wavetable OSC、LUT 駆動）
 │   ├── SubEngine.h            // Sub DSP 宣言
 │   ├── SubOscillator.cpp      // Sub用Wavetable OSC実装
@@ -46,6 +47,7 @@
 │   ├── PanelComponent.h       // 共通パネル宣言（ChannelFader・M/S ボタン）
 │   ├── PresetBar.h            // プリセットバー UI（[◀] 名前 [▶] [Save]、ヘッダオンリー）
 │   ├── SampleChooserUtils.h   // サンプル選択ファイルチューザーユーティリティ（ヘッダオンリー）
+│   ├── StartControl.h         // 開始位置のスライダー（パネルの見出し行の右側、3 チャンネル共通、ヘッダオンリー）
 │   ├── SubParams.cpp          // Sub パネル UI セットアップ / レイアウト
 │   ├── SubPreview.h           // Sub の波形プレビュー（表示用の SubEngine をオフラインで鳴らす、ヘッダオンリー）
 │   ├── UIConstants.h          // UI定数集約（色・レイアウト寸法・LabelSelector・SlopeSelector 等）
@@ -61,7 +63,7 @@
 
 ## 波形表示
 
-- Direct と Click（Sample モード）の波形は、`WaveformUtils.h` で実サンプルを DSP と同じ順（ピッチ → Drive → HPF → LPF → 安全用リミット）、同じサンプルレートで処理してから、ピクセルごとの min/max を取って描く。
+- Direct と Click（Sample モード）の波形は、`WaveformUtils.h` で実サンプルを DSP と同じ順（開始位置 → ピッチ → Drive → HPF → LPF → 安全用リミット）、同じサンプルレートで処理してから、ピクセルごとの min/max を取って描く。
 - **min/max にフィルタを掛けない。** 実際の周波数とは関係のない処理になり、フィルタの効きも位相も正しく表示されない。
 - `DirectEngine` / `ClickEngine` の `processFilterChain` を変えたら、`WaveformUtils::FilterChain` も合わせる。`Tests/TestWaveformUtils.cpp` で両者の一致を確かめている。
 - Sub の波形は、`SubPreview` が表示用の `SubEngine` を再生中のエンジンと同じ設定で鳴らして作る。Sub の音に影響する設定を足したら、`SubEngine::Settings` にも足す（足さないと表示に反映されない）。

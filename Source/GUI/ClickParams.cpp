@@ -350,6 +350,19 @@ void BoomBabyAudioProcessorEditor::setupClickParams() {
   addAndMakeVisible(clickUI.sample.pitch.slider);
   addAndMakeVisible(clickUI.sample.pitch.label);
 
+  // Start: サンプルの開始位置（見出し行の右側）
+  auto &start = clickUI.sample.start;
+  start.setup("start:", UIConstants::Colours::clickArc);
+  start.setSampleStartRange();
+  start.slider.onValueChange = [this] {
+    const auto ms = static_cast<float>(clickUI.sample.start.slider.getValue());
+    processorRef.clickEngine().sampler().setStartMs(ms);
+    syncParam(ParamIDs::clickSampleStart, ms);
+    refreshClickSampleProvider();
+  };
+  addChildComponent(start.label); // Sample モードのときだけ表示する
+  addChildComponent(start.slider);
+
   // Amp: 0–200%（Sub Amp と同等）
   styleClickKnob(clickUI.sample.amp.slider, clickKnobLAF);
   clickUI.sample.amp.slider.setRange(0.0, 200.0, 0.1);
@@ -490,6 +503,7 @@ void BoomBabyAudioProcessorEditor::setupClickParams() {
   InfoBox::setInfo(clickUI.lpf.qSlider, InfoText::clickLpfQ);
   InfoBox::setInfo(clickUI.lpf.slope, InfoText::clickLpfSlope);
   InfoBox::setInfo(clickUI.sample.pitch.slider, InfoText::clickSamplePitch);
+  InfoBox::setInfo(clickUI.sample.start.slider, InfoText::clickSampleStart);
   InfoBox::setInfo(clickUI.sample.amp.slider, InfoText::clickSampleAmp);
   InfoBox::setInfo(clickUI.sample.decay.slider, InfoText::clickSampleDecay);
   InfoBox::setInfo(clickUI.sample.loadButton, InfoText::clickSampleLoad);
@@ -593,6 +607,7 @@ void BoomBabyAudioProcessorEditor::ClickUI::setModeVisible(bool isSample) {
         static_cast<juce::Component *>(&sample.decay.slider),
         static_cast<juce::Component *>(&sample.decay.label)})
     c->setVisible(isSample);
+  sample.start.setVisible(isSample);
 }
 
 void BoomBabyAudioProcessorEditor::applyClickMode(int modeId) {
@@ -682,7 +697,8 @@ void BoomBabyAudioProcessorEditor::refreshClickSampleProvider() {
                                         clickUI.noise.saturator),
        previewSampleRate(),
        static_cast<float>(clickUI.sample.pitch.slider.getValue()),
-       static_cast<float>(clickUI.sample.decay.slider.getValue())});
+       static_cast<float>(clickUI.sample.decay.slider.getValue()),
+       static_cast<float>(clickUI.sample.start.slider.getValue())});
 
   // Amp とフェードアウトは描画側（clickSampleWave）で掛ける
   envelopeCurveEditor.setClickPreviewProvider(

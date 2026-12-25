@@ -14,6 +14,9 @@ BoomBabyAudioProcessor::createParameterLayout() {
   using ChoiceParam = juce::AudioParameterChoice;
   using BoolParam = juce::AudioParameterBool;
   using NRange = juce::NormalisableRange<float>;
+  // 公開後に足したパラメータは versionHint を 1 にする。AU
+  // では既存のものより後ろに並び、ホストが覚えている順番が変わらない
+  using juce::ParameterID;
 
   // ログスケールのレンジ生成ヘルパー
   auto logRange = [](float min, float max, float mid) {
@@ -41,6 +44,9 @@ BoomBabyAudioProcessor::createParameterLayout() {
   layout.add(std::make_unique<FloatParam>(ParamIDs::subFreq, "Sub Freq",
                                           logRange(20.0f, 20000.0f, 200.0f),
                                           200.0f));
+  layout.add(std::make_unique<FloatParam>(ParameterID{ParamIDs::subPhase, 1},
+                                          "Sub Phase",
+                                          NRange(0.0f, 360.0f, 1.0f), 0.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::subMix, "Sub Mix",
                                           NRange(-100.0f, 100.0f, 1.0f), 0.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::subSatDrive, "Sub Drive",
@@ -79,6 +85,9 @@ BoomBabyAudioProcessor::createParameterLayout() {
   layout.add(std::make_unique<FloatParam>(ParamIDs::clickSamplePitch,
                                           "Click Pitch",
                                           NRange(-24.0f, 24.0f, 1.0f), 0.0f));
+  layout.add(std::make_unique<FloatParam>(
+      ParameterID{ParamIDs::clickSampleStart, 1}, "Click Sample Start",
+      NRange(0.0f, 20.0f, 0.1f), 0.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::clickSampleAmp, "Click Amp",
                                           NRange(0.0f, 200.0f, 0.1f), 100.0f));
   layout.add(std::make_unique<FloatParam>(
@@ -118,6 +127,9 @@ BoomBabyAudioProcessor::createParameterLayout() {
                                     juce::StringArray{"Direct", "Sample"}, 0));
   layout.add(std::make_unique<FloatParam>(ParamIDs::directPitch, "Direct Pitch",
                                           NRange(-24.0f, 24.0f, 1.0f), 0.0f));
+  layout.add(std::make_unique<FloatParam>(ParameterID{ParamIDs::directStart, 1},
+                                          "Direct Start",
+                                          NRange(0.0f, 20.0f, 0.1f), 0.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::directAmp, "Direct Amp",
                                           NRange(0.0f, 200.0f, 0.1f), 100.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::directDrive, "Direct Drive",
@@ -190,7 +202,8 @@ constexpr std::array kAllParamIDs = {
     ParamIDs::directLpfSlope, ParamIDs::directThreshold,
     ParamIDs::directHold,     ParamIDs::directGain,
     ParamIDs::directMute,     ParamIDs::directSolo,
-    ParamIDs::masterGain};
+    ParamIDs::masterGain,     ParamIDs::subPhase,
+    ParamIDs::directStart,    ParamIDs::clickSampleStart};
 
 /// LUT 駆動パラメータ: DAW Undo/Redo やオートメーション変更時に
 /// bakeAllLutsFromState() を再呼出しする必要があるパラメータ群。
@@ -236,6 +249,8 @@ void applySubParam(const juce::String &id, float v, int idx, SubEngine &sub,
     sub.oscillator().setWaveShape(static_cast<WaveShape>(idx + 1));
   else if (id == ParamIDs::subLength)
     sub.setLengthMs(v);
+  else if (id == ParamIDs::subPhase)
+    sub.setStartPhaseDeg(v);
   else if (id == ParamIDs::subSatClipType)
     sub.oscillator().setClipType(idx);
   else if (id == ParamIDs::subTone1)
@@ -268,6 +283,8 @@ void applyClickParam(const juce::String &id, float v, int idx,
     click.setBpf1Slope(kSlopes[static_cast<std::size_t>(idx)]);
   else if (id == ParamIDs::clickSamplePitch)
     click.setPitchSemitones(v);
+  else if (id == ParamIDs::clickSampleStart)
+    click.sampler().setStartMs(v);
   else if (id == ParamIDs::clickSampleAmp)
     click.setSampleAmpLevel(v / 100.0f);
   else if (id == ParamIDs::clickSampleDecay)
@@ -301,6 +318,8 @@ void applyDirectParam(const juce::String &id, float v, int idx,
                       ChannelState &cs) {
   if (id == ParamIDs::directPitch)
     direct.setPitchSemitones(v);
+  else if (id == ParamIDs::directStart)
+    direct.sampler().setStartMs(v);
   else if (id == ParamIDs::directDecay)
     direct.setMaxDurationMs(v);
   else if (id == ParamIDs::directDrive)
