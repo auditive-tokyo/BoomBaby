@@ -102,4 +102,9 @@ inline constexpr const char *envelopeCurve = "Shift-drag on line to draw curve";
 inline constexpr const char *envelopeHint =
     "Double-click to add envelope points";
 
+// ── Waveform ──
+inline constexpr const char *cancellation =
+    "Red: Sub and Direct cancel each other here (low end)."
+    "\nTry the Sub phase or the Direct start position.";
+
 } // namespace InfoText

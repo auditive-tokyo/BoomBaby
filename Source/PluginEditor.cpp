@@ -757,6 +757,7 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
   // つまみやエンベロープの操作もここで反映される
   envelopeCurveEditor.setSubWave(
       subUI.preview.get(processorRef.subEngine(), previewSampleRate()));
+  refreshCancellation();
   envelopeCurveEditor.repaint();
 }
 

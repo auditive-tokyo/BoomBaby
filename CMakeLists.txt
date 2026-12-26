@@ -55,6 +55,7 @@ target_sources(BoomBaby
         Source/GUI/WaveformUtils.h
         Source/GUI/SampleChooserUtils.h
         Source/GUI/SubPreview.h
+        Source/GUI/PhaseCancellation.h
         Source/GUI/ClickModeStateUtils.h
         Source/GUI/PresetBar.h
         Source/PresetManager.h
@@ -159,6 +160,7 @@ target_sources(BoomBabyTests PRIVATE
     Tests/TestEnvelopeData.cpp
     Tests/TestWaveformUtils.cpp
     Tests/TestSubPreview.cpp
+    Tests/TestPhaseCancellation.cpp
 )
 target_compile_definitions(BoomBabyTests PRIVATE
     JUCE_USE_CURL=0

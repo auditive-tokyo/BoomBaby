@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 
+#include "PhaseCancellation.h"
 #include "WaveformUtils.h"
 
 class EnvelopeData;
@@ -33,6 +34,10 @@ public:
   /// Sub の波形（SubPreview の計算結果）を設定。
   /// repaint は呼び出し元が責任を持つ
   void setSubWave(std::shared_ptr<const WaveformUtils::RenderedWave> wave);
+
+  /// Sub と Direct の低音が打ち消し合っている場所を設定（nullptr = 表示なし）。
+  /// repaint は呼び出し元が責任を持つ
+  void setCancellation(std::shared_ptr<const PhaseCancellation::Map> map);
 
   /// 区間 [startSec, endSec] の {min, max} を返す関数
   using WaveRangeFn = std::function<std::pair<float, float>(float, float)>;
@@ -112,6 +117,11 @@ private:
   };
   CoordMapper makeCoords() const noexcept;
 
+  /// ピクセル x の位置の打ち消しの強さ（0〜1）
+  float cancellationAt(const CoordMapper &c, float x) const;
+  /// 操作できるものがない位置の InfoBox 表示（打ち消しの上なら説明を出す）
+  void updateBackgroundInfo(const CoordMapper &c, float x);
+
   // ── ヒットテスト群 ──
   struct HitTester {
     /// ピクセル空間でのポイントヒット判定（-1: なし）
@@ -132,6 +142,8 @@ private:
                                 const CoordMapper &c, float centreY);
     static void directWaveform(const EnvelopeCurveEditor &e, juce::Graphics &g,
                                const CoordMapper &c, float centreY);
+    static void cancellation(const EnvelopeCurveEditor &e, juce::Graphics &g,
+                             const CoordMapper &c);
     static void envelopeOverlay(const EnvelopeCurveEditor &e, juce::Graphics &g,
                                 const CoordMapper &c);
     static void timeline(juce::Graphics &g, const CoordMapper &c, float totalH);
@@ -155,6 +167,9 @@ private:
 
   // ── Sub 波形プレビュー ──
   std::shared_ptr<const WaveformUtils::RenderedWave> subWave_;
+
+  // ── Sub と Direct の打ち消し ──
+  std::shared_ptr<const PhaseCancellation::Map> cancellation_;
 
   struct DragState {
     int pointIndex{-1};
@@ -195,6 +210,17 @@ private:
     bool subSoloed = false;
     bool clickSoloed = false;
     bool directSoloed = false;
+
+    bool anySolo() const noexcept {
+      return subSoloed || clickSoloed || directSoloed;
+    }
+    bool sub() const noexcept { return !subMuted && (!anySolo() || subSoloed); }
+    bool click() const noexcept {
+      return !clickMuted && (!anySolo() || clickSoloed);
+    }
+    bool direct() const noexcept {
+      return !directMuted && (!anySolo() || directSoloed);
+    }
   };
   ChannelVisibility channelVis_;
 

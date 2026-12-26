@@ -45,6 +45,7 @@
 │   ├── MasterFader.h          // マスターフェーダー宣言
 │   ├── PanelComponent.cpp     // SUB/CLICK/DIRECT共通パネル実装
 │   ├── PanelComponent.h       // 共通パネル宣言（ChannelFader・M/S ボタン）
+│   ├── PhaseCancellation.h    // Sub と Direct の低音の打ち消しを調べる（表示用、ヘッダオンリー）
 │   ├── PresetBar.h            // プリセットバー UI（[◀] 名前 [▶] [Save]、ヘッダオンリー）
 │   ├── SampleChooserUtils.h   // サンプル選択ファイルチューザーユーティリティ（ヘッダオンリー）
 │   ├── StartControl.h         // 開始位置のスライダー（パネルの見出し行の右側、3 チャンネル共通、ヘッダオンリー）
@@ -69,6 +70,16 @@
 - Sub の波形は、`SubPreview` が表示用の `SubEngine` を再生中のエンジンと同じ設定で鳴らして作る。Sub の音に影響する設定を足したら、`SubEngine::Settings` にも足す（足さないと表示に反映されない）。
 - Click の Noise モードは波形ではなく、振れ幅の目安を帯で描く。
 - Direct / Click の Amp エンベロープは `EnvelopeCurveEditor` の描画時に掛ける。
+
+## 打ち消しの表示
+
+Sub と Direct の低音が打ち消し合っている場所を、波形の上に赤く重ねる（`PhaseCancellation.h`）。
+
+- 150Hz 以下だけを使い、`g = 10*log10(合計のエネルギー / (Sub + Direct のエネルギー))` を時間ごとに求める。−2dB から赤くなり始め、−6dB で最も濃い。小さい音の部分は薄くする。
+- エネルギーは解析信号（ヒルベルト変換）から求める。**波形の 2 乗を短い窓で平均する方法に変えない。** 窓が波の周期より短いと、低い音で誤って赤くなる。
+- 表示用の波形（`SubPreview`、`SamplePreview`）に、フェーダーと Direct の Amp を掛けてから比べる。鳴らさなくても、つまみを動かすと表示が変わる。
+- Direct がパススルーのときと、Sub か Direct がミュート（またはほかのチャンネルのソロ）で鳴らないときは表示しない。
+- しきい値を変えるときは、1 つの音だけに合わせず、低くて長い音・短い音・音程がずれた音で確かめる。
 
 ## 描画方針
 

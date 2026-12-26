@@ -126,14 +126,12 @@ void EnvelopeCurveEditor::paint(juce::Graphics &g) {
   if (c.w < 1.0f || c.plotH < 1.0f)
     return;
 
-  const bool anySolo = channelVis_.subSoloed || channelVis_.clickSoloed ||
-                       channelVis_.directSoloed;
-  if (!channelVis_.subMuted && (!anySolo || channelVis_.subSoloed)) {
+  if (channelVis_.sub()) {
     g.beginTransparencyLayer(UIConstants::subWaveOpacity);
     PaintHelper::waveform(*this, g, c, centreY);
     g.endTransparencyLayer();
   }
-  if (!channelVis_.clickMuted && (!anySolo || channelVis_.clickSoloed)) {
+  if (channelVis_.click()) {
     g.beginTransparencyLayer(UIConstants::clickWaveOpacity);
     if (clickPreview_.noiseEnvFn)
       PaintHelper::clickNoiseBand(*this, g, c, centreY);
@@ -141,11 +139,12 @@ void EnvelopeCurveEditor::paint(juce::Graphics &g) {
       PaintHelper::clickSampleWave(*this, g, c, centreY);
     g.endTransparencyLayer();
   }
-  if (!channelVis_.directMuted && (!anySolo || channelVis_.directSoloed)) {
+  if (channelVis_.direct()) {
     g.beginTransparencyLayer(UIConstants::directWaveOpacity);
     PaintHelper::directWaveform(*this, g, c, centreY);
     g.endTransparencyLayer();
   }
+  PaintHelper::cancellation(*this, g, c);
   PaintHelper::envelopeOverlay(*this, g, c);
   PaintHelper::pointTooltip(*this, g, c);
   PaintHelper::timeline(g, c, totalH);
@@ -219,6 +218,31 @@ void EnvelopeCurveEditor::PaintHelper::waveform(const EnvelopeCurveEditor &e,
 void EnvelopeCurveEditor::setSubWave(
     std::shared_ptr<const WaveformUtils::RenderedWave> wave) {
   subWave_ = std::move(wave);
+}
+
+void EnvelopeCurveEditor::setCancellation(
+    std::shared_ptr<const PhaseCancellation::Map> map) {
+  cancellation_ = std::move(map);
+}
+
+float EnvelopeCurveEditor::cancellationAt(const CoordMapper &c, float x) const {
+  // 片方が鳴っていなければ、打ち消しも起きない
+  if (cancellation_ == nullptr || !channelVis_.sub() || !channelVis_.direct())
+    return 0.0f;
+  return cancellation_->peak(c.xToTimeMs(x) * 0.001f,
+                             c.xToTimeMs(x + 1.0f) * 0.001f);
+}
+
+void EnvelopeCurveEditor::PaintHelper::cancellation(
+    const EnvelopeCurveEditor &e, juce::Graphics &g, const CoordMapper &c) {
+  for (int x = 0; x < static_cast<int>(c.w); ++x) {
+    const float strength = e.cancellationAt(c, static_cast<float>(x));
+    if (strength <= 0.0f)
+      continue;
+    g.setColour(UIConstants::Colours::cancellation.withAlpha(
+        strength * UIConstants::cancellationOpacity));
+    g.fillRect(static_cast<float>(x), 0.0f, 1.0f, c.plotH);
+  }
 }
 
 void EnvelopeCurveEditor::setDirectProvider(WaveRangeFn fn) {
@@ -856,18 +880,26 @@ void EnvelopeCurveEditor::mouseUp(const juce::MouseEvent & /*e*/) {
   drag_.curveSegment = -1;
 }
 
+void EnvelopeCurveEditor::updateBackgroundInfo(const CoordMapper &c, float x) {
+  constexpr float visibleStrength = 0.1f; // ほとんど見えない薄さでは出さない
+  if (cancellationAt(c, x) > visibleStrength)
+    getProperties().set("info", InfoText::cancellation);
+  else
+    getProperties().remove("info");
+}
+
 void EnvelopeCurveEditor::mouseMove(const juce::MouseEvent &e) {
+  const auto px = static_cast<float>(e.x);
+  const auto c = makeCoords();
   if (editTarget == EditTarget::none) {
     if (hoverPointIndex_ != -1) {
       hoverPointIndex_ = -1;
       repaint();
     }
-    getProperties().remove("info");
+    updateBackgroundInfo(c, px);
     return;
   }
-  const auto px = static_cast<float>(e.x);
   const auto py = static_cast<float>(e.y);
-  const auto c = makeCoords();
   if (const int hit = HitTester::findPoint(*this, c, px, py);
       hit != hoverPointIndex_) {
     hoverPointIndex_ = hit;
@@ -885,9 +917,9 @@ void EnvelopeCurveEditor::mouseMove(const juce::MouseEvent &e) {
     if (std::abs(py - lineY) < 12.0f)
       getProperties().set("info", InfoText::envelopeHint);
     else
-      getProperties().remove("info");
+      updateBackgroundInfo(c, px);
   } else {
-    getProperties().remove("info");
+    updateBackgroundInfo(c, px);
   }
 }
 

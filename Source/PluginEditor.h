@@ -7,6 +7,7 @@
 #include "GUI/KeyboardComponent.h"
 #include "GUI/MasterFader.h"
 #include "GUI/PanelComponent.h"
+#include "GUI/PhaseCancellation.h"
 #include "GUI/PresetBar.h"
 #include "GUI/StartControl.h"
 #include "GUI/SubPreview.h"
@@ -80,6 +81,10 @@ private:
   void onDirectModeChanged();
   void onSampleFileChosen(const juce::File &file);
   void refreshDirectProvider();
+  /// Direct のサンプルを現在の設定で処理した波形（サンプルがなければ nullptr）
+  std::shared_ptr<const WaveformUtils::RenderedWave> directSampleWave();
+  /// Sub と Direct の打ち消しの表示を、現在の設定に合わせる
+  void refreshCancellation();
   /// プレビュー計算に使うサンプルレート（未確定時は 44.1kHz）
   double previewSampleRate() const;
   void onClickSampleFileChosen(const juce::File &file);
@@ -180,6 +185,9 @@ private:
     StartControl phase; ///< 開始位相
   };
   SubUI subUI;
+
+  // ── Sub と Direct の打ち消し表示 ──
+  PhaseCancellation::Preview cancellationPreview_;
 
   // ── CLICK展開パネル: LAF（clickUI のスライダーより先に宣言） ──
   ColouredSliderLAF clickKnobLAF{UIConstants::Colours::clickArc,
