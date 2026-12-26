@@ -15,8 +15,9 @@
 /// アルゴリズム: 少し前の最大値との比較
 ///   1. 入力のエンベロープ（attack 0.2ms / release 10ms）を、全帯域と
 ///      高めの帯域（300Hz 以上）の 2 つで求める
-///   2. それぞれを、8〜60ms 前の最大値と比べる。低い音でも 1 周期以上を
-///      見るので、鳴り続けている音の波の山を立ち上がりと間違えない
+///   2. それぞれを、8〜35ms 前の最大値と比べる。低い音でも波の山が 1 つは
+///      入るので、鳴り続けている音の波の山を立ち上がりと間違えない。
+///      これより長くすると、速い連打で前のキックが入り、次を見逃す
 ///   3. 全帯域が threshold を超えていて、どちらかの帯域が急に大きくなったら
 ///      TRIGGER。低音が伸びている最中の次のキックは、高めの帯域で見つける
 ///   4. Hold time（デフォルト 50ms）で多重発火防止
@@ -105,10 +106,10 @@ private:
 
   private:
     static constexpr std::size_t kSkipMs = 8; ///< 今の立ち上がり自身を除く
-    static constexpr std::size_t kWindowMs = 60;
+    static constexpr std::size_t kWindowMs = 35;
     static constexpr float kSilence = 1.0e-6f;
 
-    /// 1ms ごとの最大値を記録し、8〜60ms 前の最大値を更新する
+    /// 1ms ごとの最大値を記録し、8〜35ms 前の最大値を更新する
     void remember(int samplesPerMs) noexcept {
       currentMax_ = std::max(currentMax_, env_);
       if (++count_ < samplesPerMs)

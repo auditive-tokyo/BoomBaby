@@ -162,7 +162,7 @@ TEST_CASE("TransientDetector: triggers again after hold expires",
   REQUIRE(first >= 0);
 
   // hold を消化するための無音ブロック（20 サンプル = hold の 2 倍）
-  // 比べる区間（60ms）からも 1 回目が外れる
+  // 比べる区間（35ms）からも 1 回目が外れる
   for (int i = 0; i < 5; ++i)
     processZeros(td, 20);
 
@@ -204,6 +204,24 @@ TEST_CASE("TransientDetector: repeated kicks trigger once each",
                               {interval * 3.0, second}};
   const auto triggers =
       findTriggers(48000.0, makeHits(48000.0, hits, 2.5, hz, decaySec, 1.0f));
+  REQUIRE(triggers.size() == hits.size());
+  for (std::size_t i = 0; i < hits.size(); ++i)
+    CHECK(std::abs(triggers[i] - hits[i].timeMs) < 8.0);
+}
+
+// 速いロールでも、1 発ずつ見つけることを確認する。
+// 140BPM の 32 分音符は約 54ms
+TEST_CASE("TransientDetector: fast roll triggers every kick",
+          "[transient_detector]") {
+  const double hz = GENERATE(36.0, 50.0, 80.0);
+  const double interval = GENERATE(54.0, 62.0, 75.0, 94.0);
+  CAPTURE(hz, interval);
+
+  std::vector<Hit> hits;
+  for (int i = 0; i < 8; ++i)
+    hits.push_back({interval * i, 0.7f});
+  const auto triggers =
+      findTriggers(48000.0, makeHits(48000.0, hits, 1.5, hz, 0.3, 1.0f));
   REQUIRE(triggers.size() == hits.size());
   for (std::size_t i = 0; i < hits.size(); ++i)
     CHECK(std::abs(triggers[i] - hits[i].timeMs) < 8.0);
