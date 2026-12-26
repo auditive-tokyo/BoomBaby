@@ -1,7 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "DSP/TransientDetector.h"
+#include <algorithm>
+#include <cmath>
+#include <numbers>
 #include <vector>
 
 namespace {
@@ -21,6 +25,54 @@ std::vector<float> makeImpulseBlock(int size, int impulsePos,
   v[static_cast<size_t>(impulsePos)] = amplitude;
   return v;
 }
+
+struct Hit {
+  double timeMs;
+  float level;
+};
+
+/// 音程が下がりながら減衰するキックを並べる。次のキックで前の音は止まる
+std::vector<float> makeHits(double sr, const std::vector<Hit> &hits,
+                            double lengthSec, double hz, double decaySec,
+                            float drive) {
+  std::vector<float> out(static_cast<std::size_t>(lengthSec * sr), 0.0f);
+  for (std::size_t h = 0; h < hits.size(); ++h) {
+    const auto start = static_cast<std::size_t>(hits[h].timeMs * 0.001 * sr);
+    const auto end =
+        h + 1 < hits.size()
+            ? static_cast<std::size_t>(hits[h + 1].timeMs * 0.001 * sr)
+            : out.size();
+    double phase = 0.0;
+    for (std::size_t i = start; i < end; ++i) {
+      const double t = static_cast<double>(i - start) / sr;
+      phase +=
+          2.0 * std::numbers::pi * hz * (1.0 + 4.0 * std::exp(-t / 0.01)) / sr;
+      const auto s =
+          static_cast<float>(std::sin(phase) * std::exp(-t / decaySec));
+      out[i] = hits[h].level * std::tanh(drive * s) / std::tanh(drive);
+    }
+  }
+  return out;
+}
+
+/// ブロックに分けて流し、トリガーの時刻（ms）を返す
+std::vector<double> findTriggers(double sr, const std::vector<float> &input) {
+  TransientDetector td;
+  td.prepare(sr);
+  td.setThresholdDb(-24.0f);
+  td.setHoldMs(50.0f);
+  td.setEnabled(true);
+
+  constexpr std::size_t blockSize = 256;
+  std::vector<double> triggers;
+  for (std::size_t pos = 0; pos < input.size(); pos += blockSize) {
+    const auto n = std::min(blockSize, input.size() - pos);
+    if (const int t = td.process({input.data() + pos, n}); t >= 0)
+      triggers.push_back(
+          static_cast<double>(pos + static_cast<std::size_t>(t)) * 1000.0 / sr);
+  }
+  return triggers;
+}
 } // namespace
 
 // ─── disabled では常に -1 ──────────────────────────────────────
@@ -38,7 +90,7 @@ TEST_CASE("TransientDetector: disabled always returns -1",
 
 // ─── enabled + 無音 → 未検出 ────────────────────────────────────
 
-// 有効化しても無音ブロックでは onset が閾値を超えず -1 を返すことを確認する
+// 有効化しても無音ブロックではしきい値を超えず -1 を返すことを確認する
 TEST_CASE("TransientDetector: silence returns -1 when enabled",
           "[transient_detector]") {
   TransientDetector td;
@@ -110,7 +162,7 @@ TEST_CASE("TransientDetector: triggers again after hold expires",
   REQUIRE(first >= 0);
 
   // hold を消化するための無音ブロック（20 サンプル = hold の 2 倍）
-  // reset 相当の無音で slow env も下げる
+  // 比べる区間（60ms）からも 1 回目が外れる
   for (int i = 0; i < 5; ++i)
     processZeros(td, 20);
 
@@ -119,29 +171,42 @@ TEST_CASE("TransientDetector: triggers again after hold expires",
   REQUIRE(second >= 0); // 再検出されること
 }
 
-// ─── ヒステリシス: 再アーム後に再トリガー ──────────────────────
+// ─── 低い音・長い音 ─────────────────────────────────────────────
 
-// トリガー後、onset が threshold×30%=kHysteresisRatio 未満まで下がれば
-// armed_ = true に戻り、次のインパルスで再トリガーされることを確認する。
-// (onset < threshLin_ * kHysteresisRatio の分岐カバレッジ)
-TEST_CASE("TransientDetector: re-arms after hysteresis condition met",
+// 鳴り続ける低音の波の山を、新しいキックと間違えないことを確認する。
+// 音の高さ・歪み・サンプルレートを変えて確かめる
+TEST_CASE("TransientDetector: long low note triggers only once",
           "[transient_detector]") {
-  TransientDetector td;
-  td.prepare(kSr);
-  td.setEnabled(true);
-  td.setThresholdDb(-40.0f);
-  td.setHoldMs(1.0f); // ホールド最小（1ms = 1 サンプル）
+  const double sr = GENERATE(44100.0, 48000.0, 96000.0);
+  const double hz = GENERATE(25.0, 36.0, 50.0, 80.0);
+  const float drive = GENERATE(1.0f, 8.0f);
+  CAPTURE(sr, hz, drive);
 
-  // 1 回目: トリガー
-  auto block = makeImpulseBlock(64, 0);
-  REQUIRE(td.process(block) >= 0);
+  const auto triggers =
+      findTriggers(sr, makeHits(sr, {{0.0, 0.7f}}, 1.5, hz, 1.0, drive));
+  REQUIRE(triggers.size() == 1);
+  CHECK(triggers[0] < 5.0);
+}
 
-  // 十分な無音でエンベロープを落とし、ヒステリシス条件を満たす
-  for (int i = 0; i < 20; ++i)
-    processZeros(td, 100);
+// 前の音が残っている間の連打と、弱いキックも見つけることを確認する
+TEST_CASE("TransientDetector: repeated kicks trigger once each",
+          "[transient_detector]") {
+  const double hz = GENERATE(36.0, 50.0, 80.0);
+  const double interval = GENERATE(125.0, 250.0, 500.0);
+  const float second = GENERATE(0.7f, 0.25f); // 2 発目の強さ
+  // 弱いキックは、前の音より小さければ聞き分けられない
+  const double decaySec = second < 0.7f ? interval * 0.001 / 5.0 : 0.3;
+  CAPTURE(hz, interval, second);
 
-  // 2 回目: 再アームされているので再検出
-  REQUIRE(td.process(block) >= 0);
+  const std::vector<Hit> hits{{0.0, 0.7f},
+                              {interval, second},
+                              {interval * 2.0, 0.7f},
+                              {interval * 3.0, second}};
+  const auto triggers =
+      findTriggers(48000.0, makeHits(48000.0, hits, 2.5, hz, decaySec, 1.0f));
+  REQUIRE(triggers.size() == hits.size());
+  for (std::size_t i = 0; i < hits.size(); ++i)
+    CHECK(std::abs(triggers[i] - hits[i].timeMs) < 8.0);
 }
 
 // ─── reset() で状態が初期化される ──────────────────────────────
@@ -183,7 +248,7 @@ TEST_CASE("TransientDetector: isEnabled reflects setEnabled",
 // ─── attack/release 両係路の実行確認 ────────────────────────────
 
 // 上昇→下降波形（インパルスの後に無音）を処理して、
-// Fast/Slow 両エンベロープの attack と release 分岐が通ることを確認する（NaN/Inf チェック）
+// エンベロープの attack と release 分岐が通ることを確認する（NaN/Inf チェック）
 TEST_CASE("TransientDetector: attack and release paths produce finite values",
           "[transient_detector]") {
   TransientDetector td;
