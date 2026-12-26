@@ -82,6 +82,8 @@ target_sources(BoomBaby
 
 juce_add_binary_data(BoomBabyPresets
     SOURCES
+        Resources/factory_presets/deep_state.xml
+        Resources/factory_presets/deep_direct.wav
         Resources/factory_presets/hat_state.xml
         Resources/factory_presets/junglist_state.xml
         Resources/factory_presets/junglist_direct.wav
