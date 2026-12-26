@@ -556,11 +556,6 @@ BoomBabyAudioProcessorEditor::directWave() {
 }
 
 void BoomBabyAudioProcessorEditor::refreshCancellation() {
-  // パススルーの入力は事前に分からないので、サンプルのときだけ調べる
-  if (processorRef.directMode().isPassthrough()) {
-    envelopeCurveEditor.setCancellation(nullptr);
-    return;
-  }
   const auto &directAmp = processorRef.directEngine().directAmpLut();
   envelopeCurveEditor.setCancellation(cancellationPreview_.get(
       subUI.preview.get(processorRef.subEngine(), previewSampleRate()),

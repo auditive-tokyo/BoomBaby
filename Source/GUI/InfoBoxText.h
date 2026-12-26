@@ -105,6 +105,6 @@ inline constexpr const char *envelopeHint =
 // ── Waveform ──
 inline constexpr const char *cancellation =
     "Red: Sub and Direct cancel each other here (low end)."
-    "\nTry the Sub phase or the Direct start position.";
+    "\nTry the Sub phase or a start position.";
 
 } // namespace InfoText
