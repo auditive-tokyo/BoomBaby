@@ -54,6 +54,7 @@ constexpr float fontSizeMedium = 12.0f; // ComboBox、Length ボックス等
 constexpr float subWaveOpacity = 0.8f;    // Sub 波形
 constexpr float clickWaveOpacity = 0.8f;  // Click 波形
 constexpr float directWaveOpacity = 0.8f; // Direct 波形
+constexpr float cancellationOpacity = 0.45f; // 打ち消しの赤（最も強いとき）
 
 // ── カラーパレット ──
 namespace Colours {
@@ -83,6 +84,7 @@ inline const juce::Colour infoBoxText{0xFFFFFFFF};
 
 // 波形表示エリア
 inline const juce::Colour waveformBg{0xFF1E1E1E};
+inline const juce::Colour cancellation{0xFFFF2222}; // Sub と Direct の打ち消し
 
 // Mute/Solo ボタン
 inline const juce::Colour muteOff{0xFF444444};

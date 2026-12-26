@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<BoomBabyState directSamplePath="./direct_sample.wav" clickSamplePath="">
+<BoomBabyState directSamplePath="./direct_sample.wav" clickSamplePath="" presetName="junglist">
   <PARAM id="click_bpf1_freq" value="5000.0"/>
-  <PARAM id="click_bpf1_q" value="6.0"/>
+  <PARAM id="click_bpf1_q" value="9.0"/>
   <PARAM id="click_bpf1_slope" value="2.0"/>
   <PARAM id="click_clip_type" value="0.0"/>
   <PARAM id="click_drive" value="3.0"/>
-  <PARAM id="click_gain" value="-11.00000095367432"/>
-  <PARAM id="click_hpf_freq" value="4350.0"/>
+  <PARAM id="click_gain" value="-12.00000095367432"/>
+  <PARAM id="click_hpf_freq" value="4700.0"/>
   <PARAM id="click_hpf_q" value="6.0"/>
   <PARAM id="click_hpf_slope" value="0.0"/>
-  <PARAM id="click_lpf_freq" value="8880.0"/>
-  <PARAM id="click_lpf_q" value="6.0"/>
+  <PARAM id="click_lpf_freq" value="8900.0"/>
+  <PARAM id="click_lpf_q" value="9.0"/>
   <PARAM id="click_lpf_slope" value="2.0"/>
   <PARAM id="click_mode" value="0.0"/>
   <PARAM id="click_mute" value="0.0"/>
@@ -24,7 +24,7 @@
   <PARAM id="direct_clip_type" value="0.0"/>
   <PARAM id="direct_decay" value="300.0"/>
   <PARAM id="direct_drive" value="2.0"/>
-  <PARAM id="direct_gain" value="-1.500001311302185"/>
+  <PARAM id="direct_gain" value="-2.700001239776611"/>
   <PARAM id="direct_hold" value="220.0"/>
   <PARAM id="direct_hpf_freq" value="60.0"/>
   <PARAM id="direct_hpf_q" value="0.7099999785423279"/>
@@ -40,7 +40,7 @@
   <PARAM id="master_gain" value="-1.341104507446289e-6"/>
   <PARAM id="sub_amp" value="133.8000030517578"/>
   <PARAM id="sub_freq" value="1261.909912109375"/>
-  <PARAM id="sub_gain" value="-2.000001192092896"/>
+  <PARAM id="sub_gain" value="-6.200001239776611"/>
   <PARAM id="sub_length" value="300.0"/>
   <PARAM id="sub_mix" value="54.0"/>
   <PARAM id="sub_mute" value="0.0"/>

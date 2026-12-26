@@ -111,17 +111,30 @@ bool PresetManager::loadPreset(const juce::File &presetDir) {
   resolvePath("clickSamplePath");
   resolvePath("directSamplePath");
 
-  // APVTS state 差し替え
+  // XML 内の presetName 属性が古い名前の場合があるので、ディレクトリ名を正とする
+  applyPresetState(state, presetDir.getFileNameWithoutExtension());
+  return true;
+}
+
+void PresetManager::loadStartupPreset() {
+  const auto xml = juce::XmlDocument::parse(
+      juce::String::fromUTF8(BinaryData::sub_osc_only_state_xml,
+                             BinaryData::sub_osc_only_state_xmlSize));
+  if (!xml)
+    return;
+  if (const auto state = juce::ValueTree::fromXml(*xml); state.isValid())
+    applyPresetState(state, "sub osc only");
+}
+
+void PresetManager::applyPresetState(const juce::ValueTree &state,
+                                     const juce::String &name) {
   apvts_.replaceState(state);
-  // XML 内の presetName 属性が古い名前の場合でも上書きされないよう、
-  // ディレクトリ名を正とし、applyRestoredState() より先に両方更新する
-  currentPresetName_ = presetDir.getFileNameWithoutExtension();
-  apvts_.state.setProperty("presetName", currentPresetName_, nullptr);
+  // applyRestoredState() が古い名前で上書きしないよう、先に両方更新する
+  currentPresetName_ = name;
+  apvts_.state.setProperty("presetName", name, nullptr);
 
   if (onStateReplaced_)
     onStateReplaced_();
-
-  return true;
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -208,8 +221,8 @@ void PresetManager::expandFactoryPresets() const {
   };
 
   const std::array<FactoryEntry, 3> entries = {{
-      {"default",      BinaryData::default_state_xml,
-       BinaryData::default_state_xmlSize},
+      {"hat",          BinaryData::hat_state_xml,
+       BinaryData::hat_state_xmlSize},
       {"junglist",     BinaryData::junglist_state_xml,
        BinaryData::junglist_state_xmlSize,
        nullptr, 0,

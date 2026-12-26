@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Saturator.h"
+
 #include <array>
 #include <atomic>
 #include <vector>
@@ -20,7 +22,8 @@ public:
   void prepareToPlay(double sampleRate);
 
   /// 発音開始（トリガーのみ、ピッチは setFrequencyHz で制御）
-  void triggerNote();
+  /// @param startPhase 開始位相（0.0〜1.0 = 0〜360°）
+  void triggerNote(float startPhase = 0.0f);
 
   /// 発音停止
   void stopNote();
@@ -49,6 +52,9 @@ public:
   /// @param gain 0.0〜1.0
   void setHarmonicGain(int n, float gain);
 
+  /// 現在の倍音ゲインを取得（n: 1〜4）
+  float getHarmonicGain(int n) const;
+
   /// Saturate drive 量を設定（UIスレッドから呼び出し可）
   /// @param drive01 0.0〜1.0（0=クリーン、1=フルドライブ）
   void setDist(float drive01);
@@ -56,10 +62,14 @@ public:
   /// ClipType を設定: 0=Soft(tanh), 1=Hard, 2=Tube
   void setClipType(int t);
 
+  /// 現在の ClipType を取得
+  int getClipType() const { return clipType_.load(); }
+
   // ── 定数（外部から参照可能にするため public）──
   static constexpr int tableSize = 2048;
   static constexpr int numBands = 10; // 20Hz〜20480Hz を 10 オクターブ分割
   static constexpr int numShapes = 4; // Sine / Tri / Square / Saw
+  static constexpr int numHarmonics = 4; // Tone1〜Tone4
 
 private:
   /// [shape][band] → tableSize+1 要素（wrap用に +1）
@@ -85,9 +95,9 @@ private:
   // ── Saturate ──
   std::atomic<float> dist_{0.0f}; // 0.0〜1.0（UI値そのまま）
   std::atomic<int> clipType_{0};  // 0=Soft, 1=Hard, 2=Tube
+  Saturator::Drive drive_;
 
   // ── Tone1〜Tone4 加算合成 ──
-  static constexpr int numHarmonics = 4;
   struct HarmonicOsc {
     float phase = 0.0f;
   };

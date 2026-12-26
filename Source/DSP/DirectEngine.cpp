@@ -1,5 +1,4 @@
 #include "DirectEngine.h"
-#include "Saturator.h"
 
 #include <cmath>
 #include <span>
@@ -22,6 +21,8 @@ void DirectEngine::prepareToPlay(double sampleRate, int samplesPerBlock) {
     f.prepare(spec);
     f.setType(lowpass);
   }
+  for (auto &d : drives_)
+    d.prepare(sampleRate);
 
   scratchBuffer_.resize(static_cast<std::size_t>(samplesPerBlock));
   noteTimeSamples_ = 0.0f;
@@ -65,6 +66,8 @@ void DirectEngine::triggerNote(int sampleOffset) {
     f.reset();
   for (auto &f : lpfs_)
     f.reset();
+  for (auto &d : drives_)
+    d.reset();
 
   active_.store(true);
 }
@@ -101,13 +104,14 @@ auto DirectEngine::prepareFilters(float sr) -> FilterState {
 }
 
 float DirectEngine::processFilterChain(const FilterState &fs, int ch, float s) {
-  s = Saturator::process(s, driveDb_.load(), clipType_.load());
+  s = drives_[static_cast<std::size_t>(ch)].process(s, driveDb_.load(),
+                                                    clipType_.load());
   for (int fi = 0; fs.doHpf && fi < fs.hpfStg; ++fi)
     s = hpfs_[static_cast<std::size_t>(fi)].processSample(ch, s);
   for (int fi = 0; fs.doLpf && fi < fs.lpfStg; ++fi)
     s = lpfs_[static_cast<std::size_t>(fi)].processSample(ch, s);
   if (fs.doHpf || fs.doLpf)
-    s = Saturator::process(s, 0.0f, clipType_.load());
+    s = Saturator::safetyLimit(s);
   return s;
 }
 
@@ -254,7 +258,7 @@ void DirectEngine::renderPassthrough(juce::AudioBuffer<float> &buffer,
     float sL = (i < static_cast<int>(inputL.size())) ? inputL[idx] : 0.0f;
     float sR = (i < static_cast<int>(inputR.size())) ? inputR[idx] : 0.0f;
 
-    // amp または入力がゼロなら出力しない（Tube バイアス漏れ防止も兼ねる）
+    // amp または入力がゼロなら出力しない
     if (amp == 0.0f || (sL == 0.0f && sR == 0.0f)) {
       scratchBuffer_[idx] = 0.0f;
       continue;

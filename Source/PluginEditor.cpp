@@ -1,5 +1,4 @@
 #include "PluginEditor.h"
-#include "DSP/Saturator.h"
 #include "GUI/ClickModeStateUtils.h"
 #include "GUI/InfoBoxText.h"
 #include "GUI/LutBaker.h"
@@ -78,6 +77,11 @@ void BoomBabyAudioProcessorEditor::setupPanelRouting(
   };
 }
 
+double BoomBabyAudioProcessorEditor::previewSampleRate() const {
+  const double sr = processorRef.getSampleRate();
+  return sr > 0.0 ? sr : 44100.0;
+}
+
 // ────────────────────────────────────────────────────
 // 波形表示の長さを全チャンネル最長に合わせる
 // ────────────────────────────────────────────────────
@@ -100,7 +104,7 @@ void BoomBabyAudioProcessorEditor::onEnvelopeChanged() {
   // デフォルト (300ms) のまま焼かれるバグを防止。
   const auto subLenMs = static_cast<float>(subUI.length.slider.getValue());
   updateDisplayDuration();
-  // Sub LUT: エンベロープ実効区間に 512 点を集中させる
+  // Sub LUT: エンベロープ実効区間に全点を集中させる
   bakeLut(envDatas.amp, processorRef.subEngine().envLut(),
           effectiveLutDuration(envDatas.amp, subLenMs));
   bakeLut(envDatas.freq, processorRef.subEngine().freqLut(),
@@ -146,8 +150,6 @@ void BoomBabyAudioProcessorEditor::onEnvelopeChanged() {
     envDatas.freq.setDefaultValue(hz);
     subUI.knobs[1].setValue(hz, juce::dontSendNotification);
     syncParam(ParamIDs::subFreq, hz, true);
-    envelopeCurveEditor.setDisplayCycles(
-        hz * envelopeCurveEditor.getDisplayDurationMs() / 1000.0f);
   }
 
   // Saturate
@@ -172,7 +174,6 @@ void BoomBabyAudioProcessorEditor::onEnvelopeChanged() {
     envDatas.mix.setDefaultValue(v);
     subUI.knobs[2].setValue(v * 100.0, juce::dontSendNotification);
     syncParam(ParamIDs::subMix, v * 100.0f, true);
-    envelopeCurveEditor.setPreviewMix(v);
   }
 
   // Click Amp
@@ -362,7 +363,7 @@ BoomBabyAudioProcessorEditor::BoomBabyAudioProcessorEditor(
   setupPanelRouting(p);
   setupEnvelopeCurveEditor();
   setupClickParams();
-  // repaintOrRefreshFn: Noise → 再描画、Sample → サムネイル更新
+  // repaintOrRefreshFn: Noise → 再描画、Sample → プレビュー更新
   clickUI.repaintOrRefreshFn = [this] {
     if (clickUI.modeCombo.getSelectedId() ==
         std::to_underlying(ClickUI::Mode::Sample))
@@ -393,13 +394,12 @@ BoomBabyAudioProcessorEditor::BoomBabyAudioProcessorEditor(
               UIConstants::windowHeight + UIConstants::expandedAreaHeight +
               UIConstants::panelGap);
 
-  // 入力波形 Timer 開始（30fps）
-  waveDisplay_.buf.assign(static_cast<std::size_t>(kWaveDisplayCapacity), 0.0f);
-
   // APVTS 状態から UI ウィジェットを復元（DAW が保存した値を反映）
   syncUIFromState();
-  waveDisplay_.lastSeenStateVersion = processorRef.nonParamStateVersion();
+  lastSeenStateVersion_ = processorRef.nonParamStateVersion();
 
+  // エディタを閉じていた間の古い入力は捨てる
+  processorRef.inputMonitor().drain([](const auto &) {});
   startTimerHz(30);
 }
 
@@ -474,6 +474,7 @@ void BoomBabyAudioProcessorEditor::syncUIFromState() {
       static_cast<int>(load(ParamIDs::subWaveShape)) + 1, notify);
   subUI.knobs[0].setValue(load(ParamIDs::subAmp), notify);
   subUI.knobs[1].setValue(load(ParamIDs::subFreq), notify);
+  subUI.phase.slider.setValue(load(ParamIDs::subPhase), notify);
   subUI.knobs[2].setValue(load(ParamIDs::subMix), notify);
   subUI.knobs[3].setValue(load(ParamIDs::subSatDrive), notify);
   subUI.saturateClipType.setSelected(
@@ -503,6 +504,8 @@ void BoomBabyAudioProcessorEditor::syncUIFromState() {
   }
   clickUI.sample.pitch.slider.setValue(load(ParamIDs::clickSamplePitch),
                                        notify);
+  clickUI.sample.start.slider.setValue(load(ParamIDs::clickSampleStart),
+                                       notify);
   clickUI.sample.amp.slider.setValue(load(ParamIDs::clickSampleAmp), notify);
   clickUI.sample.decay.slider.setValue(load(ParamIDs::clickSampleDecay),
                                        notify);
@@ -525,6 +528,7 @@ void BoomBabyAudioProcessorEditor::syncUIFromState() {
   const auto directModeIdx = static_cast<int>(load(ParamIDs::directMode));
   directUI.modeCombo.setSelectedId(directModeIdx + 1, notify);
   directUI.pitch.slider.setValue(load(ParamIDs::directPitch), notify);
+  directUI.sample.start.slider.setValue(load(ParamIDs::directStart), notify);
   directUI.amp.slider.setValue(load(ParamIDs::directAmp), notify);
   directUI.saturator.driveSlider.setValue(load(ParamIDs::directDrive), notify);
   directUI.saturator.clipType.setSelected(
@@ -587,8 +591,8 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
   // DAW Undo/Redo 検出:
   // 非パラメータ状態（エンベロープ等）が復元されたら再読み込み
   if (const int v = processorRef.nonParamStateVersion();
-      v != waveDisplay_.lastSeenStateVersion) {
-    waveDisplay_.lastSeenStateVersion = v;
+      v != lastSeenStateVersion_) {
+    lastSeenStateVersion_ = v;
     loadEnvelopesFromState();
     presetBar.refreshPresetName();
   }
@@ -609,6 +613,7 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
   }
   subUI.knobs[0].setValue(load(ParamIDs::subAmp), silent);
   subUI.knobs[1].setValue(load(ParamIDs::subFreq), silent);
+  subUI.phase.slider.setValue(load(ParamIDs::subPhase), silent);
   subUI.knobs[2].setValue(load(ParamIDs::subMix), silent);
   subUI.knobs[3].setValue(load(ParamIDs::subSatDrive), silent);
   subUI.saturateClipType.setSelected(
@@ -654,6 +659,8 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
       static_cast<int>(load(ParamIDs::clickBpf1Slope)))]);
   clickUI.sample.pitch.slider.setValue(load(ParamIDs::clickSamplePitch),
                                        silent);
+  clickUI.sample.start.slider.setValue(load(ParamIDs::clickSampleStart),
+                                       silent);
   clickUI.sample.amp.slider.setValue(load(ParamIDs::clickSampleAmp), silent);
   clickUI.sample.decay.slider.setValue(load(ParamIDs::clickSampleDecay),
                                        silent);
@@ -694,6 +701,7 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
     }
   }
   directUI.pitch.slider.setValue(load(ParamIDs::directPitch), silent);
+  directUI.sample.start.slider.setValue(load(ParamIDs::directStart), silent);
   directUI.amp.slider.setValue(load(ParamIDs::directAmp), silent);
   directUI.saturator.driveSlider.setValue(load(ParamIDs::directDrive), silent);
   directUI.saturator.clipType.setSelected(
@@ -730,21 +738,24 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
   // Drive/HPF/LPF 等の変更が Undo されても onValueChange が発火しないため、
   // ここで波形プレビューを更新する。
   // - Noise: repaint だけで OK（provider が live slider 値を参照）
-  // - Sample: サムネイルに drive/filter をベイクし直す必要あり
-  //   （サンプル未ロード時は早期 return するためコスト無し）
+  // - Sample: 設定が変わっていれば drive/filter を適用し直す
+  //   （未変更・サンプル未ロード時は再計算しない）
   clickUI.repaintOrRefreshFn();
   refreshDirectProvider();
 
-  // Sub: tone1-4 の DSP + プレビュー同期（silent 復元では onValueChange
-  // 不発火）
+  // Sub: tone1-4 の DSP 同期（silent 復元では onValueChange 不発火）
   for (int i = 0; i < 4; ++i) {
     const auto gain =
         static_cast<float>(
             subUI.knobs[static_cast<std::size_t>(i + 4)].getValue()) /
         100.0f;
     processorRef.subEngine().oscillator().setHarmonicGain(i + 1, gain);
-    envelopeCurveEditor.setPreviewHarmonicGain(i + 1, gain);
   }
+  // Sub の波形は毎回 DSP の現在の設定と比べ、変わっていれば計算し直す。
+  // つまみやエンベロープの操作もここで反映される
+  envelopeCurveEditor.setSubWave(
+      subUI.preview.get(processorRef.subEngine(), previewSampleRate()));
+  refreshCancellation();
   envelopeCurveEditor.repaint();
 }
 
@@ -902,8 +913,7 @@ void BoomBabyAudioProcessorEditor::loadEnvelopesFromState() {
     directUI.sample.loadedFilePath = {};
     directUI.sample.loadButton.setButtonText("Drop or Click to Load");
     directUI.sample.loadButton.setHasFile(false);
-    directUI.sample.thumbMin.clear();
-    directUI.sample.thumbMax.clear();
+    directUI.sample.preview.clear();
     envelopeCurveEditor.setDirectProvider(nullptr);
   }
 
@@ -916,8 +926,7 @@ void BoomBabyAudioProcessorEditor::loadEnvelopesFromState() {
     clickUI.sample.loadedFilePath = {};
     clickUI.sample.loadButton.setButtonText("Drop or Click to Load");
     clickUI.sample.loadButton.setHasFile(false);
-    clickUI.sample.thumbMin.clear();
-    clickUI.sample.thumbMax.clear();
+    clickUI.sample.preview.clear();
     envelopeCurveEditor.setClickPreviewProvider(nullptr);
   }
 
@@ -963,98 +972,24 @@ void BoomBabyAudioProcessorEditor::loadEnvelopesFromState() {
   refreshDirectProvider();
 }
 
+void BoomBabyAudioProcessorEditor::readInputMonitor() {
+  const double sr = previewSampleRate();
+  inputCapture_.setSampleRate(sr);
+  const auto noteLength = static_cast<std::size_t>(
+      std::ceil(directUI.decay.slider.getValue() * 0.001 * sr));
+  processorRef.inputMonitor().drain([&](const auto &frame) {
+    inputCapture_.push(frame.sample, frame.isTrigger, noteLength);
+  });
+}
+
 void BoomBabyAudioProcessorEditor::timerCallback() {
+  readInputMonitor();
+
   // DAW Undo/Redo / オートメーション: APVTS 値とウィジェットを同期
   pollUIFromAPVTS();
 
   // InfoBox: マウスホバーのパラメーター説明を更新
   infoBox.pollMouseHover();
-
-  // Direct がパススルーモードの場合のみリアルタイム入力波形を表示
-  if (!processorRef.directMode().isPassthrough()) {
-    envelopeCurveEditor.setUseRealtimeInput(false);
-    return;
-  }
-
-  // FIFO から利用可能なサンプルをローリング表示バッファに追記
-  auto &fifo = processorRef.inputMonitor().fifo();
-  const auto &src = processorRef.inputMonitor().data();
-  if (const int avail = fifo.getNumReady(); avail > 0) {
-    int s1;
-    int sz1;
-    int s2;
-    int sz2;
-    fifo.prepareToRead(avail, s1, sz1, s2, sz2);
-    const int cap = kWaveDisplayCapacity;
-    auto writeToRing = [&](std::span<const float> data) {
-      for (const float s : data) {
-        waveDisplay_.buf[static_cast<std::size_t>(waveDisplay_.pos)] = s;
-        waveDisplay_.pos = (waveDisplay_.pos + 1) % cap;
-        waveDisplay_.filled = std::min(waveDisplay_.filled + 1, cap);
-      }
-    };
-    writeToRing(
-        std::span<const float>{src.data() + s1, static_cast<std::size_t>(sz1)});
-    if (sz2 > 0)
-      writeToRing(std::span<const float>{src.data() + s2,
-                                         static_cast<std::size_t>(sz2)});
-    fifo.finishedRead(sz1 + sz2);
-  }
-
-  const int w = envelopeCurveEditor.getWidth();
-  if (w <= 0 || waveDisplay_.filled == 0)
-    return;
-
-  // 最新 500ms 分（最大 waveDisplay_.filled サンプル）を幅ピクセルに射影
-  const int cap = kWaveDisplayCapacity;
-  const auto smp500ms =
-      static_cast<int>(processorRef.getSampleRate() * 0.5); // SR に依存
-  const int dispSmp = std::min(waveDisplay_.filled, std::min(smp500ms, cap));
-  const int startPos = (waveDisplay_.pos - dispSmp + cap) % cap;
-  const float spf = static_cast<float>(dispSmp) / static_cast<float>(w);
-
-  std::vector<std::pair<float, float>> pixels(static_cast<std::size_t>(w));
-  for (int px = 0; px < w; ++px) {
-    const auto iStart = static_cast<int>(static_cast<float>(px) * spf);
-    const int iEnd =
-        std::min(static_cast<int>(static_cast<float>(px + 1) * spf), dispSmp);
-    float mn = 0.0f;
-    float mx = 0.0f;
-    for (int si = iStart; si < iEnd; ++si) {
-      const float s =
-          waveDisplay_.buf[static_cast<std::size_t>((startPos + si) % cap)];
-      mn = std::min(mn, s);
-      mx = std::max(mx, s);
-    }
-    pixels[static_cast<std::size_t>(px)] = {mn, mx};
-  }
-
-  // Drive + ClipType をピクセル min/max に適用（Saturator は単調関数）
-  const auto driveDb =
-      static_cast<float>(directUI.saturator.driveSlider.getValue());
-  const int clipType = directUI.saturator.clipType.getSelected();
-  const auto nPx = static_cast<std::size_t>(w);
-  std::vector<float> pxMin(nPx);
-  std::vector<float> pxMax(nPx);
-  for (std::size_t i = 0; i < nPx; ++i) {
-    pxMin[i] = Saturator::process(pixels[i].first, driveDb, clipType);
-    pxMax[i] = Saturator::process(pixels[i].second, driveDb, clipType);
-  }
-
-  // HPF / LPF をピクセルデータに適用
-  {
-    const double rawSr = processorRef.getSampleRate();
-    const float sr = rawSr > 0.0 ? static_cast<float>(rawSr) : 44100.0f;
-    applyDirectFilters(directUI.hpf, directUI.lpf, sr, pxMin, pxMax);
-  }
-
-  // 処理済みデータをピクセルに戻す
-  for (std::size_t i = 0; i < nPx; ++i)
-    pixels[i] = {pxMin[i], pxMax[i]};
-
-  envelopeCurveEditor.setRealtimePixels(std::move(pixels));
-  envelopeCurveEditor.setUseRealtimeInput(true);
-  envelopeCurveEditor.repaint();
 }
 
 void BoomBabyAudioProcessorEditor::visibilityChanged() {
@@ -1145,6 +1080,7 @@ void BoomBabyAudioProcessorEditor::resized() {
     subUI.wave.label.setBounds(bottomRow.removeFromLeft(waveLabelW));
     subUI.wave.combo.setBounds(bottomRow);
     layoutSubKnobsRow(contentArea);
+    subUI.phase.layout(b);
   }
 
   // CLICK コンテンツをパネル内に常時配置
@@ -1162,6 +1098,7 @@ void BoomBabyAudioProcessorEditor::resized() {
                                     UIConstants::panelPadding,
                                 b.getHeight() - contentTop - contentBot};
     layoutClickParams(contentArea);
+    clickUI.sample.start.layout(b);
   }
 
   // DIRECT コンテンツをパネル内に常時配置
@@ -1179,5 +1116,6 @@ void BoomBabyAudioProcessorEditor::resized() {
                                     UIConstants::panelPadding,
                                 b.getHeight() - contentTop - contentBot};
     layoutDirectParams(contentArea);
+    directUI.sample.start.layout(b);
   }
 }

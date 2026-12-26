@@ -50,7 +50,7 @@ void BoomBabyAudioProcessorEditor::setupLengthBox() {
     syncParam(ParamIDs::subLength, v);
     updateDisplayDuration();
     processorRef.subEngine().setLengthMs(v);
-    // Sub LUT: エンベロープ実効区間に 512 点を集中させる
+    // Sub LUT: エンベロープ実効区間に全点を集中させる
     bakeLut(envDatas.amp, processorRef.subEngine().envLut(),
             effectiveLutDuration(envDatas.amp, v));
     bakeLut(envDatas.freq, processorRef.subEngine().freqLut(),
@@ -74,6 +74,23 @@ void BoomBabyAudioProcessorEditor::setupLengthBox() {
   addAndMakeVisible(subUI.length.slider);
 
   InfoBox::setInfo(subUI.length.slider, InfoText::subLength);
+
+  // ── 開始位相（見出し行の右側） ──
+  auto &phase = subUI.phase;
+  phase.setup("phase:", UIConstants::Colours::subArc);
+  phase.slider.setRange(0.0, 360.0, 1.0);
+  phase.slider.textFromValueFunction = [](double v) {
+    return juce::String(juce::roundToInt(v)) + juce::String::fromUTF8("°");
+  };
+  phase.slider.updateText();
+  phase.slider.onValueChange = [this] {
+    const auto deg = static_cast<float>(subUI.phase.slider.getValue());
+    processorRef.subEngine().setStartPhaseDeg(deg);
+    syncParam(ParamIDs::subPhase, deg);
+  };
+  addAndMakeVisible(phase.label);
+  addAndMakeVisible(phase.slider);
+  InfoBox::setInfo(phase.slider, InfoText::subPhase);
 }
 
 // ────────────────────────────────────────────────────
@@ -125,14 +142,9 @@ void BoomBabyAudioProcessorEditor::setupSubKnobsRow() {
     syncParam(ParamIDs::subFreq, hz, true);
     bakeLut(envDatas.freq, processorRef.subEngine().freqLut(),
             envelopeCurveEditor.getDisplayDurationMs());
-    const float cycles =
-        hz * envelopeCurveEditor.getDisplayDurationMs() / 1000.0f;
-    envelopeCurveEditor.setDisplayCycles(cycles);
     envelopeCurveEditor.repaint();
   };
   constexpr float initHz = 200.0f;
-  envelopeCurveEditor.setDisplayCycles(
-      initHz * envelopeCurveEditor.getDisplayDurationMs() / 1000.0f);
   bakeLut(envDatas.freq, processorRef.subEngine().freqLut(),
           envelopeCurveEditor.getDisplayDurationMs());
   envDatas.freq.addPoint(0.0f, initHz);
@@ -192,7 +204,7 @@ void BoomBabyAudioProcessorEditor::setupSubKnobsRow() {
               true);
     bakeLut(envDatas.mix, processorRef.subEngine().mixLut(),
             envelopeCurveEditor.getDisplayDurationMs());
-    envelopeCurveEditor.setPreviewMix(v);
+    envelopeCurveEditor.repaint();
   };
   envDatas.mix.setDefaultValue(0.0f);
   bakeLut(envDatas.mix, processorRef.subEngine().mixLut(),
@@ -251,7 +263,6 @@ void BoomBabyAudioProcessorEditor::setupSubKnobsRow() {
       const auto gain =
           static_cast<float>(subUI.knobs[idx].getValue()) / 100.0f;
       processorRef.subEngine().oscillator().setHarmonicGain(harmonicNum, gain);
-      envelopeCurveEditor.setPreviewHarmonicGain(harmonicNum, gain);
       static constexpr std::array<const char *, 4> kToneIDs = {
           ParamIDs::subTone1, ParamIDs::subTone2, ParamIDs::subTone3,
           ParamIDs::subTone4};
@@ -259,7 +270,6 @@ void BoomBabyAudioProcessorEditor::setupSubKnobsRow() {
                 static_cast<float>(subUI.knobs[idx].getValue()));
     };
     processorRef.subEngine().oscillator().setHarmonicGain(harmonicNum, 0.25f);
-    envelopeCurveEditor.setPreviewHarmonicGain(harmonicNum, 0.25f);
   }
 
   // InfoBox descriptions
@@ -307,7 +317,6 @@ void BoomBabyAudioProcessorEditor::setupWaveShapeCombo() {
       break;
     }
     processorRef.subEngine().oscillator().setWaveShape(shape);
-    envelopeCurveEditor.setWaveShape(shape);
     syncParam(ParamIDs::subWaveShape,
               static_cast<float>(subUI.wave.combo.getSelectedId() - 1));
   };

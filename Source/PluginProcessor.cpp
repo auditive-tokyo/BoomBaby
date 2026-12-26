@@ -14,6 +14,9 @@ BoomBabyAudioProcessor::createParameterLayout() {
   using ChoiceParam = juce::AudioParameterChoice;
   using BoolParam = juce::AudioParameterBool;
   using NRange = juce::NormalisableRange<float>;
+  // 公開後に足したパラメータは versionHint を 1 にする。AU
+  // では既存のものより後ろに並び、ホストが覚えている順番が変わらない
+  using juce::ParameterID;
 
   // ログスケールのレンジ生成ヘルパー
   auto logRange = [](float min, float max, float mid) {
@@ -41,6 +44,9 @@ BoomBabyAudioProcessor::createParameterLayout() {
   layout.add(std::make_unique<FloatParam>(ParamIDs::subFreq, "Sub Freq",
                                           logRange(20.0f, 20000.0f, 200.0f),
                                           200.0f));
+  layout.add(std::make_unique<FloatParam>(ParameterID{ParamIDs::subPhase, 1},
+                                          "Sub Phase",
+                                          NRange(0.0f, 360.0f, 1.0f), 0.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::subMix, "Sub Mix",
                                           NRange(-100.0f, 100.0f, 1.0f), 0.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::subSatDrive, "Sub Drive",
@@ -79,6 +85,9 @@ BoomBabyAudioProcessor::createParameterLayout() {
   layout.add(std::make_unique<FloatParam>(ParamIDs::clickSamplePitch,
                                           "Click Pitch",
                                           NRange(-24.0f, 24.0f, 1.0f), 0.0f));
+  layout.add(std::make_unique<FloatParam>(
+      ParameterID{ParamIDs::clickSampleStart, 1}, "Click Sample Start",
+      NRange(0.0f, 20.0f, 0.1f), 0.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::clickSampleAmp, "Click Amp",
                                           NRange(0.0f, 200.0f, 0.1f), 100.0f));
   layout.add(std::make_unique<FloatParam>(
@@ -118,6 +127,9 @@ BoomBabyAudioProcessor::createParameterLayout() {
                                     juce::StringArray{"Direct", "Sample"}, 0));
   layout.add(std::make_unique<FloatParam>(ParamIDs::directPitch, "Direct Pitch",
                                           NRange(-24.0f, 24.0f, 1.0f), 0.0f));
+  layout.add(std::make_unique<FloatParam>(ParameterID{ParamIDs::directStart, 1},
+                                          "Direct Start",
+                                          NRange(0.0f, 20.0f, 0.1f), 0.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::directAmp, "Direct Amp",
                                           NRange(0.0f, 200.0f, 0.1f), 100.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::directDrive, "Direct Drive",
@@ -190,7 +202,8 @@ constexpr std::array kAllParamIDs = {
     ParamIDs::directLpfSlope, ParamIDs::directThreshold,
     ParamIDs::directHold,     ParamIDs::directGain,
     ParamIDs::directMute,     ParamIDs::directSolo,
-    ParamIDs::masterGain};
+    ParamIDs::masterGain,     ParamIDs::subPhase,
+    ParamIDs::directStart,    ParamIDs::clickSampleStart};
 
 /// LUT 駆動パラメータ: DAW Undo/Redo やオートメーション変更時に
 /// bakeAllLutsFromState() を再呼出しする必要があるパラメータ群。
@@ -212,6 +225,10 @@ BoomBabyAudioProcessor::BoomBabyAudioProcessor()
 
   // PresetManager → Processor 状態復元コールバック
   presetManager_.setOnStateReplaced([this] { applyRestoredState(); });
+
+  // 新しく挿したときの音。保存済みのセッションでは、このあと
+  // setStateInformation() が全体を上書きする
+  presetManager_.loadStartupPreset();
 }
 
 BoomBabyAudioProcessor::~BoomBabyAudioProcessor() {
@@ -232,6 +249,8 @@ void applySubParam(const juce::String &id, float v, int idx, SubEngine &sub,
     sub.oscillator().setWaveShape(static_cast<WaveShape>(idx + 1));
   else if (id == ParamIDs::subLength)
     sub.setLengthMs(v);
+  else if (id == ParamIDs::subPhase)
+    sub.setStartPhaseDeg(v);
   else if (id == ParamIDs::subSatClipType)
     sub.oscillator().setClipType(idx);
   else if (id == ParamIDs::subTone1)
@@ -264,6 +283,8 @@ void applyClickParam(const juce::String &id, float v, int idx,
     click.setBpf1Slope(kSlopes[static_cast<std::size_t>(idx)]);
   else if (id == ParamIDs::clickSamplePitch)
     click.setPitchSemitones(v);
+  else if (id == ParamIDs::clickSampleStart)
+    click.sampler().setStartMs(v);
   else if (id == ParamIDs::clickSampleAmp)
     click.setSampleAmpLevel(v / 100.0f);
   else if (id == ParamIDs::clickSampleDecay)
@@ -297,6 +318,8 @@ void applyDirectParam(const juce::String &id, float v, int idx,
                       ChannelState &cs) {
   if (id == ParamIDs::directPitch)
     direct.setPitchSemitones(v);
+  else if (id == ParamIDs::directStart)
+    direct.sampler().setStartMs(v);
   else if (id == ParamIDs::directDecay)
     direct.setMaxDurationMs(v);
   else if (id == ParamIDs::directDrive)
@@ -449,7 +472,7 @@ void BoomBabyAudioProcessor::prepareToPlay(double sampleRate,
   passthroughR_.resize(static_cast<std::size_t>(samplesPerBlock));
 
   inputMonitor_.data_.assign(static_cast<std::size_t>(InputMonitor::kCapacity),
-                             0.0f);
+                             {});
   inputMonitor_.fifo_.reset();
 
   // 全エンジン初期化後に APVTS 値で DSP を復元。
@@ -491,16 +514,15 @@ struct EngineRefs {
   DirectEngine &direct;
 };
 
-/// パススルーモード時: モノミックス → トランジェント検出 → FIFO 供給
-void processPassthroughMonitor(BoomBabyAudioProcessor::DirectMode &dm,
-                               BoomBabyAudioProcessor::InputMonitor &im,
-                               EngineRefs eng,
-                               const juce::AudioBuffer<float> &buffer,
-                               std::vector<float> &monoMixBuf,
-                               std::vector<float> &ptL,
-                               std::vector<float> &ptR) {
+/// パススルーモード時: モノミックス → トランジェント検出
+/// @return ブロック内のトリガー位置（なければ -1）
+int processPassthroughInput(BoomBabyAudioProcessor::DirectMode &dm,
+                            EngineRefs eng,
+                            const juce::AudioBuffer<float> &buffer,
+                            std::vector<float> &monoMixBuf,
+                            std::vector<float> &ptL, std::vector<float> &ptR) {
   if (dm.sampleMode_.load() || buffer.getNumChannels() == 0)
-    return;
+    return -1;
 
   const int numSamples = buffer.getNumSamples();
   auto *mono = monoMixBuf.data();
@@ -518,29 +540,28 @@ void processPassthroughMonitor(BoomBabyAudioProcessor::DirectMode &dm,
     std::copy_n(ch0, numSamples, ptR.data());
   }
 
-  if (dm.transientDetector_.isEnabled()) {
-    const int pos = dm.transientDetector_.process(
-        std::span<const float>(mono, static_cast<std::size_t>(numSamples)));
-    if (pos >= 0) {
-      eng.sub.triggerNote(pos);
-      eng.click.triggerNote(pos);
-      eng.direct.triggerNote(pos);
-    }
+  // 無効のときは常に -1 が返る
+  const int pos = dm.transientDetector_.process(
+      std::span<const float>(mono, static_cast<std::size_t>(numSamples)));
+  if (pos >= 0) {
+    eng.sub.triggerNote(pos);
+    eng.click.triggerNote(pos);
+    eng.direct.triggerNote(pos);
   }
+  return pos;
+}
 
-  const int toWrite = juce::jmin(numSamples, im.fifo_.getFreeSpace());
-  if (toWrite > 0) {
-    int s1;
-    int sz1;
-    int s2;
-    int sz2;
-    im.fifo_.prepareToWrite(toWrite, s1, sz1, s2, sz2);
-    if (sz1 > 0)
-      std::copy_n(mono, sz1, im.data_.data() + s1);
-    if (sz2 > 0)
-      std::copy_n(mono + sz1, sz2, im.data_.data() + s2);
-    im.fifo_.finishedWrite(sz1 + sz2);
-  }
+/// 波形表示用の FIFO に、入力とトリガー位置を書き込む（いっぱいなら捨てる）
+void feedInputMonitor(BoomBabyAudioProcessor::InputMonitor &im,
+                      std::span<const float> mono, int triggerPos) {
+  const auto scope = im.fifo_.write(
+      juce::jmin(static_cast<int>(mono.size()), im.fifo_.getFreeSpace()));
+  int i = 0;
+  scope.forEach([&](int dst) {
+    im.data_[static_cast<std::size_t>(dst)] = {
+        mono[static_cast<std::size_t>(i)], i == triggerPos};
+    ++i;
+  });
 }
 
 /// Direct エンジンのパススルー vs サンプルモード呼び分け
@@ -586,19 +607,22 @@ void measureChannelLevels(const ChannelState::Passes &passes,
 }
 
 /// MIDI ノートオン → 各エンジン triggerNote
-void handleMidiEvents(juce::MidiKeyboardState &kbState, SubEngine &sub,
-                      ClickEngine &click, DirectEngine &direct,
-                      juce::MidiBuffer &midiMessages, int numSamples) {
+/// @return ブロック内の最後のノートオンの位置（なければ -1）
+int handleMidiEvents(juce::MidiKeyboardState &kbState, EngineRefs eng,
+                     juce::MidiBuffer &midiMessages, int numSamples) {
   kbState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+  int lastNoteOn = -1;
   for (const auto metadata : midiMessages) {
     const auto msg = metadata.getMessage();
     if (msg.isNoteOn()) {
       const int offset = metadata.samplePosition;
-      sub.triggerNote(offset);
-      click.triggerNote(offset);
-      direct.triggerNote(offset);
+      eng.sub.triggerNote(offset);
+      eng.click.triggerNote(offset);
+      eng.direct.triggerNote(offset);
+      lastNoteOn = offset;
     }
   }
+  return lastNoteOn;
 }
 
 } // namespace
@@ -611,17 +635,28 @@ void BoomBabyAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer,
   const int numSamples = buffer.getNumSamples();
   const double sr = getSampleRate();
 
-  // パススルーモード: モノミックス / トランジェント検出 / FIFO 供給
-  processPassthroughMonitor(directMode_, inputMonitor_,
-                            {subEngine_, clickEngine_, directEngine_}, buffer,
-                            monoMixBuffer_, passthroughL_, passthroughR_);
+  const EngineRefs engines{subEngine_, clickEngine_, directEngine_};
+  const bool monitorInput =
+      directMode_.isPassthrough() && buffer.getNumChannels() > 0;
+
+  // パススルーモード: モノミックス / トランジェント検出
+  const int transientPos =
+      processPassthroughInput(directMode_, engines, buffer, monoMixBuffer_,
+                              passthroughL_, passthroughR_);
 
   // Direct ミュート: 入力信号を消去（Sub はこの後加算。renderPassthrough も
   // addSample）
   buffer.clear();
 
-  handleMidiEvents(keyboardState, subEngine_, clickEngine_, directEngine_,
-                   midiMessages, numSamples);
+  const int noteOnPos =
+      handleMidiEvents(keyboardState, engines, midiMessages, numSamples);
+  // 両方あるときは、あとから triggerNote を呼ぶ MIDI の位置で鳴る
+  if (monitorInput)
+    feedInputMonitor(
+        inputMonitor_,
+        std::span<const float>(monoMixBuffer_.data(),
+                               static_cast<std::size_t>(numSamples)),
+        noteOnPos >= 0 ? noteOnPos : transientPos);
   subEngine_.render(buffer, numSamples, passes.sub, sr);
   clickEngine_.render(buffer, numSamples, passes.click, sr);
   renderDirectEngine(directMode_, passes, directEngine_, passthroughL_,
@@ -630,8 +665,7 @@ void BoomBabyAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer,
   // マスターゲイン適用
   buffer.applyGain(juce::Decibels::decibelsToGain(master_.gainDb_.load()));
 
-  measureChannelLevels(passes, master_, channelState_,
-                       {subEngine_, clickEngine_, directEngine_}, buffer,
+  measureChannelLevels(passes, master_, channelState_, engines, buffer,
                        numSamples);
 }
 
@@ -714,7 +748,7 @@ void BoomBabyAudioProcessor::bakeAllLutsFromState() {
   };
 
   // LUT → DSP 単位への変換は Editor 側の knob コールバックと対称にする
-  // Sub LUT: エンベロープ実効区間に 512 点を集中させる
+  // Sub LUT: エンベロープ実効区間に全点を集中させる
   const auto ampEnv = env("amp", load(ParamIDs::subAmp) / 100.0f);
   const auto freqEnv = env("freq", load(ParamIDs::subFreq));
   const auto distEnv = env("dist", load(ParamIDs::subSatDrive) / 24.0f);

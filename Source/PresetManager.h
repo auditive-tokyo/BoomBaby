@@ -15,6 +15,9 @@ public:
   // ── 保存 / 読み込み ──
   bool savePreset(const juce::String &name);
   bool loadPreset(const juce::File &presetFolder);
+  /// プラグインを新しく挿したときの音（内蔵の "sub osc only"）を読み込む。
+  /// ディスク上のプリセットには依存しない
+  void loadStartupPreset();
 
   // ── ナビゲーション ──
   void loadNextPreset();
@@ -41,6 +44,7 @@ private:
   juce::String currentPresetName_{"Init"};
   std::function<void()> onStateReplaced_;
 
+  void applyPresetState(const juce::ValueTree &state, const juce::String &name);
   juce::Array<juce::File> getAllPresetFolders() const;
   void ensureDirectoryExists() const;
   void expandFactoryPresets() const;

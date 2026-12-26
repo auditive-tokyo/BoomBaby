@@ -144,33 +144,31 @@ TEST_CASE("SamplePlayer: stereo file is stored as 2ch", "[sample_player]") {
   file.deleteFile();
 }
 
-// ─── copyThumbnail ──────────────────────────────────────────────
+// ─── sourceBuffer ───────────────────────────────────────────────
 
-// 未ロード時 copyThumbnail が false を返すことを確認する
-TEST_CASE("SamplePlayer: copyThumbnail returns false when not loaded",
+// 未ロード時 sourceBuffer が nullptr を返すことを確認する
+TEST_CASE("SamplePlayer: sourceBuffer is null when not loaded",
           "[sample_player]") {
   auto sp = makePrepared();
-  std::vector<float> mn;
-  std::vector<float> mx;
-  REQUIRE_FALSE(sp->copyThumbnail(mn, mx));
+  REQUIRE(sp->sourceBuffer() == nullptr);
 }
 
-// ロード後 copyThumbnail が 512 ビンのサムネイルを返すことを確認する
-TEST_CASE("SamplePlayer: copyThumbnail returns 512-bin data after load",
-          "[sample_player]") {
+// ロード後は 2ch の実サンプルを返し、unload 後も保持中は有効なことを確認する
+TEST_CASE("SamplePlayer: sourceBuffer outlives unload", "[sample_player]") {
   auto sp = makePrepared();
   auto file = writeTestWav(4096);
   sp->loadSample(file);
 
-  std::vector<float> mn;
-  std::vector<float> mx;
-  REQUIRE(sp->copyThumbnail(mn, mx));
-  REQUIRE(mn.size() == 512);
-  REQUIRE(mx.size() == 512);
+  const auto source = sp->sourceBuffer();
+  REQUIRE(source != nullptr);
+  REQUIRE(source->getNumChannels() == 2);
+  REQUIRE(source->getNumSamples() == 4096);
 
-  // min <= max が全ビンで成り立つ
-  for (std::size_t i = 0; i < mn.size(); ++i)
-    REQUIRE(mn[i] <= mx[i]);
+  sp->unloadSample();
+  REQUIRE(sp->sourceBuffer() == nullptr);
+  REQUIRE_FALSE(static_cast<bool>(sp->lock()));
+  REQUIRE(source->getNumSamples() == 4096);
+  REQUIRE(source->getMagnitude(0, 4096) > 0.9f);
 
   file.deleteFile();
 }
@@ -325,4 +323,48 @@ TEST_CASE("SamplePlayer: samples longer than 30s are truncated",
   REQUIRE_THAT(sp->durationSec(), WithinAbs(30.0, 0.1));
 
   file.deleteFile();
+}
+
+// ─── 開始位置 ──────────────────────────────────────────────────
+
+// 指定した長さだけ頭を削って再生し、鳴り始めは無音からフェードインすることを確認する
+TEST_CASE("SamplePlayer: start position skips the beginning",
+          "[sample_player]") {
+  auto sp = makePrepared();
+  auto file = writeTestWav(2000);
+  sp->loadSample(file);
+  file.deleteFile();
+
+  auto play = [&sp](float startMs) {
+    sp->setStartMs(startMs);
+    sp->resetPlayhead();
+    std::vector<float> out(500);
+    bool finished = false;
+    for (auto &s : out)
+      s = sp->readNextStereo(1.0, finished).first;
+    REQUIRE_FALSE(finished);
+    return out;
+  };
+  const auto base = play(0.0f);
+  const auto started = play(5.0f); // 220.5 サンプル
+  CHECK(started.front() == 0.0f);
+  for (std::size_t i = 45; i < 250; ++i) // 1ms のフェードの後
+    CHECK_THAT(started[i],
+               WithinAbs(0.5f * (base[i + 220] + base[i + 221]), 1e-4f));
+  // 0 に戻せば元と完全に同じ
+  CHECK(play(0.0f) == base);
+}
+
+// 開始位置がサンプルより後ろでも、無音で終わることを確認する
+TEST_CASE("SamplePlayer: start position beyond the end is silent",
+          "[sample_player]") {
+  auto sp = makePrepared();
+  auto file = writeTestWav(kTestLen); // 約 5.8ms
+  sp->loadSample(file);
+  file.deleteFile();
+  sp->setStartMs(20.0f);
+  sp->resetPlayhead();
+  bool finished = false;
+  CHECK(sp->readNext(1.0, finished) == 0.0f);
+  CHECK(finished);
 }

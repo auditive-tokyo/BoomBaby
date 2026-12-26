@@ -48,12 +48,15 @@ target_sources(BoomBaby
         Source/GUI/InfoBox.h
         Source/GUI/InfoBox.cpp
         Source/GUI/InfoBoxText.h
+        Source/GUI/InputCapture.h
         Source/GUI/ChannelFader.h
         Source/GUI/ChannelFader.cpp
         Source/GUI/MasterFader.h
         Source/GUI/MasterFader.cpp
         Source/GUI/WaveformUtils.h
         Source/GUI/SampleChooserUtils.h
+        Source/GUI/SubPreview.h
+        Source/GUI/PhaseCancellation.h
         Source/GUI/ClickModeStateUtils.h
         Source/GUI/PresetBar.h
         Source/PresetManager.h
@@ -79,7 +82,7 @@ target_sources(BoomBaby
 
 juce_add_binary_data(BoomBabyPresets
     SOURCES
-        Resources/factory_presets/default_state.xml
+        Resources/factory_presets/hat_state.xml
         Resources/factory_presets/junglist_state.xml
         Resources/factory_presets/junglist_direct.wav
         Resources/factory_presets/sub_osc_only_state.xml
@@ -156,6 +159,10 @@ target_sources(BoomBabyTests PRIVATE
     Tests/TestTransientDetector.cpp
     Tests/TestPluginProcessor.cpp
     Tests/TestEnvelopeData.cpp
+    Tests/TestWaveformUtils.cpp
+    Tests/TestSubPreview.cpp
+    Tests/TestPhaseCancellation.cpp
+    Tests/TestInputCapture.cpp
 )
 target_compile_definitions(BoomBabyTests PRIVATE
     JUCE_USE_CURL=0

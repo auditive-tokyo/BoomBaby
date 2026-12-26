@@ -200,3 +200,127 @@ TEST_CASE("SubEngine: renders identical L/R in stereo", "[sub_engine]") {
     CHECK_THAT(static_cast<double>(left[i]),
                WithinAbs(static_cast<double>(right[i]), 1e-6));
 }
+
+// ── Drive 0 / 音量 ──────────────────────────────────
+
+namespace {
+/// Drive と Mix を一定にして、200Hz を鳴らした最初の 1 ブロックを返す
+std::vector<float> renderWithDrive(float drive01, int clipType, float mix) {
+  auto eng = makeEngine(300.0f);
+  std::array<float, EnvelopeLutManager::lutSize> buf{};
+  buf.fill(drive01);
+  eng->distLut().bake(buf.data(), EnvelopeLutManager::lutSize);
+  buf.fill(mix);
+  eng->mixLut().bake(buf.data(), EnvelopeLutManager::lutSize);
+  eng->oscillator().setClipType(clipType);
+  for (int n = 1; n <= SubOscillator::numHarmonics; ++n)
+    eng->oscillator().setHarmonicGain(n, 1.0f);
+  eng->triggerNote(0);
+  return renderOneBlock(*eng, kBlockSize);
+}
+
+float rms(const std::vector<float> &v) {
+  float sum = 0.0f;
+  for (const float s : v)
+    sum += s * s;
+  return std::sqrt(sum / static_cast<float>(v.size()));
+}
+} // namespace
+
+// Drive 0 のサイン波が、ClipType によらず歪みも音量低下もなく出ることを確認する
+TEST_CASE("SubEngine: zero drive outputs a clean full-scale sine",
+          "[sub_engine]") {
+  for (int clipType = 0; clipType <= 2; ++clipType) {
+    const auto out = renderWithDrive(0.0f, clipType, 0.0f);
+    float diff = 0.0f;
+    for (std::size_t i = 0; i < out.size(); ++i)
+      diff = std::max(
+          diff, std::abs(out[i] - std::sin(juce::MathConstants<float>::twoPi *
+                                           kDefaultFreqHz *
+                                           static_cast<float>(i) /
+                                           static_cast<float>(kSampleRate))));
+    CHECK(diff < 1e-3f);
+  }
+}
+
+// Tone1〜4 をすべて 100% にしても ±1.0 を超えず、
+// Drive を上げたときに Drive 0 より小さくならないことを確認する
+TEST_CASE("SubEngine: loud tones stay bounded and do not drop with drive",
+          "[sub_engine]") {
+  for (int clipType = 0; clipType <= 2; ++clipType) {
+    INFO("clip type " << clipType);
+    const auto clean = renderWithDrive(0.0f, clipType, 1.0f);
+    CHECK(absPeak(clean) <= 1.0f);
+    for (const float drive01 : {0.02f, 0.1f, 0.25f, 0.5f, 1.0f}) {
+      const auto out = renderWithDrive(drive01, clipType, 1.0f);
+      CHECK(absPeak(out) <= 1.0f);
+      CHECK(rms(out) >= rms(clean) * 0.999f);
+    }
+  }
+}
+
+// ── エンベロープの読み出し ──────────────────────────
+
+// エンベロープの値が階段状に変わらないこと。振幅がゆっくり下がる間、
+// 隣り合うサンプルの比が、傾きから求めた値と合うことを確認する
+TEST_CASE("SubEngine: envelope is read without steps", "[sub_engine]") {
+  constexpr float lengthMs = 2000.0f; // 1 点が複数サンプルにまたがる長さ
+  auto render = [](bool ramp) {
+    auto eng = makeEngine(lengthMs);
+    std::array<float, EnvelopeLutManager::lutSize> amp{};
+    for (int i = 0; i < EnvelopeLutManager::lutSize; ++i)
+      amp[static_cast<size_t>(i)] =
+          ramp ? 1.0f - static_cast<float>(i) /
+                            static_cast<float>(EnvelopeLutManager::lutSize - 1)
+               : 1.0f;
+    eng->envLut().bake(amp.data(), EnvelopeLutManager::lutSize);
+    eng->envLut().setDurationMs(lengthMs);
+    eng->triggerNote();
+    return renderOneBlock(*eng);
+  };
+  const auto flat = render(false);
+  const auto ramped = render(true);
+
+  for (size_t i = 0; i < flat.size(); ++i) {
+    const float ms =
+        static_cast<float>(i) * 1000.0f / static_cast<float>(kSampleRate);
+    CHECK_THAT(ramped[i], WithinAbs(flat[i] * (1.0f - ms / lengthMs), 2e-6));
+  }
+}
+
+// ── 開始位相 ────────────────────────────────────────
+
+// 開始位相を変えた波形が、元の波形をその角度だけ先へ進めたものと一致し、
+// 発音のタイミングは変わらないことを確認する（倍音もずれないこと）
+TEST_CASE("SubEngine: start phase advances the whole waveform",
+          "[sub_engine]") {
+  constexpr float hz = 220.5f;    // 1 周期 = 200 サンプル
+  constexpr int fadeSamples = 45; // 1ms
+  std::array<float, EnvelopeLutManager::lutSize> mix{};
+
+  for (const auto shape : {WaveShape::Tri, WaveShape::Square, WaveShape::Saw})
+    for (const float mixValue : {-1.0f, 1.0f}) {
+      auto render = [&](float deg) {
+        auto eng = makeEngine();
+        setConstantFreqLut(*eng, hz);
+        mix.fill(mixValue);
+        eng->mixLut().bake(mix.data(), EnvelopeLutManager::lutSize);
+        eng->oscillator().setWaveShape(shape);
+        for (int n = 1; n <= SubOscillator::numHarmonics; ++n)
+          eng->oscillator().setHarmonicGain(n, 0.1f * static_cast<float>(n));
+        eng->setStartPhaseDeg(deg);
+        eng->triggerNote(0);
+        return renderOneBlock(*eng);
+      };
+      const auto base = render(0.0f);
+      const auto shifted = render(90.0f);
+      CHECK_THAT(shifted.front(), WithinAbs(0.0f, 1e-6f));
+      float diff = 0.0f;
+      for (int i = fadeSamples; i < kBlockSize - 50; ++i)
+        diff = std::max(diff, std::abs(shifted[static_cast<std::size_t>(i)] -
+                                       base[static_cast<std::size_t>(i + 50)]));
+      CHECK(diff < 0.02f);
+      // 360° は 0° と同じで、フェードインも掛からない
+      CHECK(render(360.0f) == base);
+    }
+}

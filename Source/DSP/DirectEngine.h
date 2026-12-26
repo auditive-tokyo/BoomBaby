@@ -2,6 +2,7 @@
 
 #include "EnvelopeLutManager.h"
 #include "SamplePlayer.h"
+#include "Saturator.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
@@ -34,7 +35,7 @@ public:
                          std::span<const float> inputR, int numSamples,
                          double sampleRate);
 
-  /// 内部 SamplePlayer への参照（UI からのロード / サムネイル取得用）
+  /// 内部 SamplePlayer への参照（UI からのロード / 波形プレビュー用）
   SamplePlayer &sampler() noexcept { return sampler_; }
   const SamplePlayer &sampler() const noexcept { return sampler_; }
 
@@ -90,7 +91,7 @@ private:
   };
 
   FilterState prepareFilters(float sr);
-  /// フィルタチェーン（Drive→HPF/LPF→共振整形）を 1ch 分処理
+  /// フィルタチェーン（Drive→HPF/LPF→安全用リミット）を 1ch 分処理
   float processFilterChain(const FilterState &fs, int ch, float s);
   /// LUT エンベロープ振幅（末尾 half-cosine フェード付き）
   float computeSampleAmp(float noteTimeMs) const;
@@ -131,6 +132,8 @@ private:
 
   RampState ramp_;
   float cachedSampleRate_{44100.0f};
+
+  std::array<Saturator::Drive, 2> drives_; ///< L / R
 
   // フィルター
   std::array<juce::dsp::StateVariableTPTFilter<float>, kMaxCascade> hpfs_;
