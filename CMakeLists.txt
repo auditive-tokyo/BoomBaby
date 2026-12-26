@@ -48,6 +48,7 @@ target_sources(BoomBaby
         Source/GUI/InfoBox.h
         Source/GUI/InfoBox.cpp
         Source/GUI/InfoBoxText.h
+        Source/GUI/InputCapture.h
         Source/GUI/ChannelFader.h
         Source/GUI/ChannelFader.cpp
         Source/GUI/MasterFader.h
@@ -161,6 +162,7 @@ target_sources(BoomBabyTests PRIVATE
     Tests/TestWaveformUtils.cpp
     Tests/TestSubPreview.cpp
     Tests/TestPhaseCancellation.cpp
+    Tests/TestInputCapture.cpp
 )
 target_compile_definitions(BoomBabyTests PRIVATE
     JUCE_USE_CURL=0

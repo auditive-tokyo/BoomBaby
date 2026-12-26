@@ -541,13 +541,15 @@ void BoomBabyAudioProcessorEditor::onSampleFileChosen(const juce::File &file) {
 }
 
 std::shared_ptr<const WaveformUtils::RenderedWave>
-BoomBabyAudioProcessorEditor::directSampleWave() {
+BoomBabyAudioProcessorEditor::directWave() {
+  const auto chain = WaveformUtils::readChainSettings(
+      directUI.hpf, directUI.lpf, directUI.saturator);
+  if (processorRef.directMode().isPassthrough())
+    return inputCapture_.get(chain);
   if (!directUI.sample.preview.hasSource())
     return nullptr;
   return directUI.sample.preview.get(
-      {WaveformUtils::readChainSettings(directUI.hpf, directUI.lpf,
-                                        directUI.saturator),
-       previewSampleRate(),
+      {chain, previewSampleRate(),
        static_cast<float>(directUI.pitch.slider.getValue()),
        static_cast<float>(directUI.decay.slider.getValue()),
        static_cast<float>(directUI.sample.start.slider.getValue())});
@@ -562,16 +564,18 @@ void BoomBabyAudioProcessorEditor::refreshCancellation() {
   const auto &directAmp = processorRef.directEngine().directAmpLut();
   envelopeCurveEditor.setCancellation(cancellationPreview_.get(
       subUI.preview.get(processorRef.subEngine(), previewSampleRate()),
-      directSampleWave(),
+      directWave(),
       {static_cast<float>(subPanel.getFader().getValue()),
        static_cast<float>(directPanel.getFader().getValue()),
        directAmp.getActiveLut(), directAmp.getDurationMs()}));
 }
 
 void BoomBabyAudioProcessorEditor::refreshDirectProvider() {
-  const auto wave = directSampleWave();
-  if (wave == nullptr)
+  const auto wave = directWave();
+  if (wave == nullptr) {
+    envelopeCurveEditor.setDirectProvider(nullptr);
     return;
+  }
   const auto decayMs = static_cast<float>(directUI.decay.slider.getValue());
 
   // Amp（ノブ / エンベロープ）は描画側で掛ける

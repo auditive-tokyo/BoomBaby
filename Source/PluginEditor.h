@@ -4,6 +4,7 @@
 #include "GUI/CustomSliderLAF.h"
 #include "GUI/EnvelopeCurveEditor.h"
 #include "GUI/InfoBox.h"
+#include "GUI/InputCapture.h"
 #include "GUI/KeyboardComponent.h"
 #include "GUI/MasterFader.h"
 #include "GUI/PanelComponent.h"
@@ -58,17 +59,12 @@ public:
 private:
   void onEnvelopeChanged();
 
-  // ── 入力波形リアルタイム表示（30fps Timer）──
-  void timerCallback() override;
-  static constexpr int kWaveDisplayCapacity = 192000; // ~1sec @ 192kHz
-  struct WaveDisplayState {
-    std::vector<float> buf; // Drive / HPF / LPF 適用済みのモノ入力
-    WaveformUtils::FilterChain chain;
-    int pos = 0;    // 次の書き込み位置
-    int filled = 0; // 実際に充填されたサンプル数
-    int lastSeenStateVersion = 0; // DAW Undo/Redo 検出用
-  };
-  WaveDisplayState waveDisplay_;
+  void timerCallback() override; // 30fps
+  int lastSeenStateVersion_ = 0; ///< DAW Undo/Redo 検出用
+
+  // ── パススルー入力の波形表示 ──
+  void readInputMonitor();
+  InputCapture inputCapture_;
 
   // ── コンストラクター分割ヘルパー ──
   void setupPanelRouting(BoomBabyAudioProcessor &p);
@@ -81,8 +77,9 @@ private:
   void onDirectModeChanged();
   void onSampleFileChosen(const juce::File &file);
   void refreshDirectProvider();
-  /// Direct のサンプルを現在の設定で処理した波形（サンプルがなければ nullptr）
-  std::shared_ptr<const WaveformUtils::RenderedWave> directSampleWave();
+  /// Direct の音（サンプル、またはパススルーで直近に鳴った入力）を
+  /// 現在の設定で処理した波形。まだなければ nullptr
+  std::shared_ptr<const WaveformUtils::RenderedWave> directWave();
   /// Sub と Direct の打ち消しの表示を、現在の設定に合わせる
   void refreshCancellation();
   /// プレビュー計算に使うサンプルレート（未確定時は 44.1kHz）

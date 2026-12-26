@@ -394,14 +394,12 @@ BoomBabyAudioProcessorEditor::BoomBabyAudioProcessorEditor(
               UIConstants::windowHeight + UIConstants::expandedAreaHeight +
               UIConstants::panelGap);
 
-  // 入力波形 Timer 開始（30fps）
-  waveDisplay_.buf.assign(static_cast<std::size_t>(kWaveDisplayCapacity), 0.0f);
-  waveDisplay_.chain.prepare(previewSampleRate());
-
   // APVTS 状態から UI ウィジェットを復元（DAW が保存した値を反映）
   syncUIFromState();
-  waveDisplay_.lastSeenStateVersion = processorRef.nonParamStateVersion();
+  lastSeenStateVersion_ = processorRef.nonParamStateVersion();
 
+  // エディタを閉じていた間の古い入力は捨てる
+  processorRef.inputMonitor().drain([](const auto &) {});
   startTimerHz(30);
 }
 
@@ -593,8 +591,8 @@ void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
   // DAW Undo/Redo 検出:
   // 非パラメータ状態（エンベロープ等）が復元されたら再読み込み
   if (const int v = processorRef.nonParamStateVersion();
-      v != waveDisplay_.lastSeenStateVersion) {
-    waveDisplay_.lastSeenStateVersion = v;
+      v != lastSeenStateVersion_) {
+    lastSeenStateVersion_ = v;
     loadEnvelopesFromState();
     presetBar.refreshPresetName();
   }
@@ -974,84 +972,24 @@ void BoomBabyAudioProcessorEditor::loadEnvelopesFromState() {
   refreshDirectProvider();
 }
 
+void BoomBabyAudioProcessorEditor::readInputMonitor() {
+  const double sr = previewSampleRate();
+  inputCapture_.setSampleRate(sr);
+  const auto noteLength = static_cast<std::size_t>(
+      std::ceil(directUI.decay.slider.getValue() * 0.001 * sr));
+  processorRef.inputMonitor().drain([&](const auto &frame) {
+    inputCapture_.push(frame.sample, frame.isTrigger, noteLength);
+  });
+}
+
 void BoomBabyAudioProcessorEditor::timerCallback() {
+  readInputMonitor();
+
   // DAW Undo/Redo / オートメーション: APVTS 値とウィジェットを同期
   pollUIFromAPVTS();
 
   // InfoBox: マウスホバーのパラメーター説明を更新
   infoBox.pollMouseHover();
-
-  // Direct がパススルーモードの場合のみリアルタイム入力波形を表示
-  if (!processorRef.directMode().isPassthrough()) {
-    envelopeCurveEditor.setUseRealtimeInput(false);
-    return;
-  }
-
-  // FIFO から利用可能なサンプルを、DSP と同じフィルタに通しながら
-  // ローリング表示バッファに追記
-  auto &fifo = processorRef.inputMonitor().fifo();
-  const auto &src = processorRef.inputMonitor().data();
-  if (const int avail = fifo.getNumReady(); avail > 0) {
-    int s1;
-    int sz1;
-    int s2;
-    int sz2;
-    fifo.prepareToRead(avail, s1, sz1, s2, sz2);
-    const int cap = kWaveDisplayCapacity;
-    auto &chain = waveDisplay_.chain;
-    if (const double sr = previewSampleRate();
-        !juce::exactlyEqual(sr, chain.sampleRate()))
-      chain.prepare(sr);
-    chain.setSettings(WaveformUtils::readChainSettings(
-        directUI.hpf, directUI.lpf, directUI.saturator));
-    auto writeToRing = [&](std::span<const float> data) {
-      for (const float s : data) {
-        // 無音は DSP（renderPassthrough）と同じくフィルタを通さず 0 とする
-        waveDisplay_.buf[static_cast<std::size_t>(waveDisplay_.pos)] =
-            s == 0.0f ? 0.0f : chain.process(0, s);
-        waveDisplay_.pos = (waveDisplay_.pos + 1) % cap;
-        waveDisplay_.filled = std::min(waveDisplay_.filled + 1, cap);
-      }
-    };
-    writeToRing(
-        std::span<const float>{src.data() + s1, static_cast<std::size_t>(sz1)});
-    if (sz2 > 0)
-      writeToRing(std::span<const float>{src.data() + s2,
-                                         static_cast<std::size_t>(sz2)});
-    fifo.finishedRead(sz1 + sz2);
-  }
-
-  const int w = envelopeCurveEditor.getWidth();
-  if (w <= 0 || waveDisplay_.filled == 0)
-    return;
-
-  // 最新 500ms 分（最大 waveDisplay_.filled サンプル）を幅ピクセルに射影
-  const int cap = kWaveDisplayCapacity;
-  const auto smp500ms =
-      static_cast<int>(processorRef.getSampleRate() * 0.5); // SR に依存
-  const int dispSmp = std::min(waveDisplay_.filled, std::min(smp500ms, cap));
-  const int startPos = (waveDisplay_.pos - dispSmp + cap) % cap;
-  const float spf = static_cast<float>(dispSmp) / static_cast<float>(w);
-
-  std::vector<std::pair<float, float>> pixels(static_cast<std::size_t>(w));
-  for (int px = 0; px < w; ++px) {
-    const auto iStart = static_cast<int>(static_cast<float>(px) * spf);
-    const int iEnd =
-        std::min(static_cast<int>(static_cast<float>(px + 1) * spf), dispSmp);
-    float mn = 0.0f;
-    float mx = 0.0f;
-    for (int si = iStart; si < iEnd; ++si) {
-      const float s =
-          waveDisplay_.buf[static_cast<std::size_t>((startPos + si) % cap)];
-      mn = std::min(mn, s);
-      mx = std::max(mx, s);
-    }
-    pixels[static_cast<std::size_t>(px)] = {mn, mx};
-  }
-
-  envelopeCurveEditor.setRealtimePixels(std::move(pixels));
-  envelopeCurveEditor.setUseRealtimeInput(true);
-  envelopeCurveEditor.repaint();
 }
 
 void BoomBabyAudioProcessorEditor::visibilityChanged() {

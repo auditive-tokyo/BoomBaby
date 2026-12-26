@@ -47,13 +47,6 @@ public:
   /// nullptr を渡すとオーバーレイを無効化。
   void setDirectProvider(WaveRangeFn fn);
 
-  /// リアルタイム入力波形データを設定（Direct パススルーモード用、UI
-  /// スレッドから呼ぶ） pixels: コンポーネント幅分の {min, max} ペア配列。
-  void setRealtimePixels(std::vector<std::pair<float, float>> pixels);
-  /// リアルタイム入力波形表示モード切り替え（true: 入力波形 / false:
-  /// サンプルプレビュー）
-  void setUseRealtimeInput(bool use) noexcept;
-
   /// Click 波形オーバーレイ用プロバイダーを設定。
   /// fn(startSec, endSec) → その区間の波形の {min, max} を返すラムダ。
   /// nullptr を渡すとオーバーレイを無効化。
@@ -191,13 +184,7 @@ private:
   ClickPreview clickPreview_;
 
   // ── Direct プレビュー状態 ──
-  struct DirectPreview {
-    WaveRangeFn fn;
-    std::vector<std::pair<float, float>>
-        realtimePixels; ///< リアルタイム per-pixel {min,max}
-    bool useRealtime = false;
-  };
-  DirectPreview directPreview_;
+  WaveRangeFn directWaveFn_;
 
   int hoverPointIndex_{
       -1}; ///< mouseMove で検出したホバー中ポイント（-1: なし）

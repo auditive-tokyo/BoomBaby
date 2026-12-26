@@ -38,6 +38,7 @@
 │   ├── InfoBox.cpp            // ホバー時の説明テキスト表示コンポーネント実装
 │   ├── InfoBox.h              // InfoBox 宣言
 │   ├── InfoBoxText.h          // InfoBox表示テキスト定数集約（InfoText 名前空間、ヘッダオンリー）
+│   ├── InputCapture.h         // パススルーの入力から直近の 1 ノート分を切り出す（表示用、ヘッダオンリー）
 │   ├── KeyboardComponent.cpp  // 鍵盤UI実装
 │   ├── KeyboardComponent.h    // 鍵盤UI宣言
 │   ├── LutBaker.h             // Sub波形 LUT ベイク処理（ヘッダオンリー）
@@ -68,6 +69,7 @@
 - **min/max にフィルタを掛けない。** 実際の周波数とは関係のない処理になり、フィルタの効きも位相も正しく表示されない。
 - `DirectEngine` / `ClickEngine` の `processFilterChain` を変えたら、`WaveformUtils::FilterChain` も合わせる。`Tests/TestWaveformUtils.cpp` で両者の一致を確かめている。
 - Sub の波形は、`SubPreview` が表示用の `SubEngine` を再生中のエンジンと同じ設定で鳴らして作る。Sub の音に影響する設定を足したら、`SubEngine::Settings` にも足す（足さないと表示に反映されない）。
+- パススルーの Direct は、`InputCapture` が入力からトリガー位置を 0ms として 1 ノート分を切り出し、同じように処理して描く。Decay の長さに届くか、次のトリガーが来た時点で表示が入れ替わる。トリガーがなければ何も描かない。
 - Click の Noise モードは波形ではなく、振れ幅の目安を帯で描く。
 - Direct / Click の Amp エンベロープは `EnvelopeCurveEditor` の描画時に掛ける。
 

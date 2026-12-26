@@ -246,18 +246,8 @@ void EnvelopeCurveEditor::PaintHelper::cancellation(
 }
 
 void EnvelopeCurveEditor::setDirectProvider(WaveRangeFn fn) {
-  directPreview_.fn = std::move(fn);
+  directWaveFn_ = std::move(fn);
   repaint();
-}
-
-void EnvelopeCurveEditor::setRealtimePixels(
-    std::vector<std::pair<float, float>> pixels) {
-  directPreview_.realtimePixels = std::move(pixels);
-  // repaint は呼び出し元 (Timer) が責任を持つ
-}
-
-void EnvelopeCurveEditor::setUseRealtimeInput(bool use) noexcept {
-  directPreview_.useRealtime = use;
 }
 
 void EnvelopeCurveEditor::setChannelMuted(Channel ch, bool muted) {
@@ -349,9 +339,7 @@ void EnvelopeCurveEditor::PaintHelper::buildStereoWavePaths(
 void EnvelopeCurveEditor::PaintHelper::directWaveform(
     const EnvelopeCurveEditor &e, juce::Graphics &g, const CoordMapper &c,
     float centreY) {
-  const bool hasRealtime =
-      e.directPreview_.useRealtime && !e.directPreview_.realtimePixels.empty();
-  if (!hasRealtime && !e.directPreview_.fn)
+  if (!e.directWaveFn_)
     return;
 
   const juce::Colour baseColour = UIConstants::Colours::directArc;
@@ -360,14 +348,9 @@ void EnvelopeCurveEditor::PaintHelper::directWaveform(
   const auto &directAmpEnv = *e.envDatas_[5];
   const bool hasDirectAmpEnv = directAmpEnv.isEnvelopeControlled();
 
-  auto getSample = [hasRealtime, &e, dtSec](int i) -> std::pair<float, float> {
-    if (hasRealtime) {
-      if (i < static_cast<int>(e.directPreview_.realtimePixels.size()))
-        return e.directPreview_.realtimePixels[static_cast<std::size_t>(i)];
-      return {0.0f, 0.0f};
-    }
-    return e.directPreview_.fn(static_cast<float>(i) * dtSec,
-                               static_cast<float>(i + 1) * dtSec);
+  auto getSample = [&e, dtSec](int i) {
+    return e.directWaveFn_(static_cast<float>(i) * dtSec,
+                           static_cast<float>(i + 1) * dtSec);
   };
 
   auto getAmpMul = [hasDirectAmpEnv, &directAmpEnv](float timeMs) {

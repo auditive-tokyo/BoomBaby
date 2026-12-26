@@ -80,11 +80,20 @@ public:
   // ── 入力モニター（FIFO 波形表示。将来: spectrum / input gain 拡張用）──
   struct InputMonitor {
     static constexpr int kCapacity = 192000; ///< ~1秒分 @ 192kHz
+    struct Frame {
+      float sample = 0.0f;    ///< モノ合成した入力
+      bool isTrigger = false; ///< このサンプルでノートが始まった
+    };
     juce::AbstractFifo fifo_{kCapacity};
-    std::vector<float> data_;
+    std::vector<Frame> data_;
 
     juce::AbstractFifo &fifo() noexcept { return fifo_; }
-    const std::vector<float> &data() const noexcept { return data_; }
+
+    /// たまっている分をすべて、時間順に fn(frame) へ渡す（UI スレッド用）
+    void drain(const auto &fn) {
+      const auto scope = fifo_.read(fifo_.getNumReady());
+      scope.forEach([&](int i) { fn(data_[static_cast<std::size_t>(i)]); });
+    }
   };
   InputMonitor &inputMonitor() noexcept { return inputMonitor_; }
 
