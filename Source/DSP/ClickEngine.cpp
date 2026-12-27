@@ -1,5 +1,4 @@
 #include "ClickEngine.h"
-#include "Saturator.h"
 #include <cmath>
 
 void ClickEngine::prepareToPlay(double sampleRate, int samplesPerBlock) {
@@ -21,6 +20,8 @@ void ClickEngine::prepareToPlay(double sampleRate, int samplesPerBlock) {
     f.prepare(spec);
     f.setType(lowpass);
   }
+  for (auto &d : drives_)
+    d.prepare(sampleRate);
 
   scratchBuffer_.resize(static_cast<size_t>(samplesPerBlock));
   noteTimeSamples_ = 0.0f;
@@ -39,6 +40,8 @@ void ClickEngine::triggerNote(int sampleOffset) {
     f.reset();
   for (auto &f : lpfs_)
     f.reset();
+  for (auto &d : drives_)
+    d.reset();
   noteTimeSamples_ = 0.0f;
   startOffset_ = sampleOffset;
   sampler_.resetPlayhead();
@@ -84,8 +87,8 @@ auto ClickEngine::setupFilters(float sr) -> FilterFlags {
 
 float ClickEngine::processFilterChain(const FilterFlags &flags, int ch,
                                       float s) {
-  s = Saturator::process(s, saturatorParams_.driveDb.load(),
-                         saturatorParams_.clipType.load());
+  s = drives_[static_cast<std::size_t>(ch)].process(
+      s, saturatorParams_.driveDb.load(), saturatorParams_.clipType.load());
   if (flags.hpf) {
     for (int i = 0; i < flags.hpfStages; ++i)
       s = hpfs_[static_cast<std::size_t>(i)].processSample(ch, s);
@@ -95,7 +98,7 @@ float ClickEngine::processFilterChain(const FilterFlags &flags, int ch,
       s = lpfs_[static_cast<std::size_t>(i)].processSample(ch, s);
   }
   if (flags.hpf || flags.lpf)
-    s = Saturator::process(s, 0.0f, saturatorParams_.clipType.load());
+    s = Saturator::safetyLimit(s);
   return s;
 }
 
@@ -145,9 +148,12 @@ void ClickEngine::renderOneNoise(const FilterFlags &flags, float amp,
                                  juce::AudioBuffer<float> &buffer, int sample) {
   const int numChannels = buffer.getNumChannels();
   float s = random_.nextFloat() * 2.0f - 1.0f;
-  if (flags.bpf1)
+  if (flags.bpf1) {
     for (int fi = 0; fi < flags.bpf1Stages; ++fi)
       s = bpf1s_[static_cast<std::size_t>(fi)].processSample(0, s);
+    // BPF は Drive より前にある。HPF / LPF を使わないときも共振を止める
+    s = Saturator::safetyLimit(s);
+  }
   s = processFilterChain(flags, 0, s);
   const float out = s * amp * gain;
   scratchBuffer_[static_cast<size_t>(sample)] = out;

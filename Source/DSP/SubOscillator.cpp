@@ -1,5 +1,4 @@
 #include "SubOscillator.h"
-#include "Saturator.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,6 +16,7 @@ static constexpr std::array<float, SubOscillator::numBands + 1> bandEdges = {
 void SubOscillator::prepareToPlay(double newSampleRate) {
   sampleRate = newSampleRate;
   currentIndex = 0.0f;
+  drive_.prepare(sampleRate);
   buildAllTables();
   // デフォルトポインタを Sine band-0 に設定
   activeSineTable = tables[0][0].data();
@@ -116,12 +116,17 @@ int SubOscillator::bandIndexForFreq(float hz) {
 // ────────────────────────────────────────────────────
 // triggerNote / stopNote
 // ────────────────────────────────────────────────────
-void SubOscillator::triggerNote() {
+void SubOscillator::triggerNote(float startPhase) {
+  const float cycle = startPhase - std::floor(startPhase); // 360° は 0° と同じ
   active = true;
-  currentIndex = 0.0f;
-  // Tone1〜Tone4 位相リセット
-  for (auto &h : harmonics)
-    h.phase = 0.0f;
+  currentIndex = cycle * static_cast<float>(tableSize);
+  drive_.reset();
+  // Tone1〜Tone4 の位相も、基音に合わせて倍音の次数分だけ進める
+  for (int n = 0; n < numHarmonics; ++n) {
+    const float c = cycle * static_cast<float>(n + 1);
+    harmonics[static_cast<size_t>(n)].phase =
+        (c - std::floor(c)) * juce::MathConstants<float>::twoPi;
+  }
 }
 
 void SubOscillator::stopNote() {
@@ -185,6 +190,12 @@ void SubOscillator::setHarmonicGain(int n, float gain) {
     harmonicGains[static_cast<size_t>(n - 1)].store(gain);
 }
 
+float SubOscillator::getHarmonicGain(int n) const {
+  return (n >= 1 && n <= numHarmonics)
+             ? harmonicGains[static_cast<size_t>(n - 1)].load()
+             : 0.0f;
+}
+
 // ────────────────────────────────────────────────────
 // readTable — テーブルから線形補間で1サンプル
 // ────────────────────────────────────────────────────
@@ -239,10 +250,14 @@ float SubOscillator::getNextSample() {
     sample = std::lerp(sineSample, additiveSample, b);
   }
 
-  // Distortion（Soft/Hard/Tube 3モード）
+  // Tone1〜4 の合計は ±1.0 を超えうる。先に収めておかないと、Drive 0 だけ
+  // 音が大きくなり、Drive を上げると逆に小さくなる
+  sample = std::clamp(sample, -1.0f, 1.0f);
+
+  // Distortion（Soft/Hard/Tube 3モード、Drive 0 はバイパス）
   const float d = dist_.load();
   const float driveDb = d * 24.0f; // 0〜1 → 0〜24 dB
-  sample = Saturator::process(sample, driveDb, clipType_.load());
+  sample = drive_.process(sample, driveDb, clipType_.load());
 
   currentIndex += tableDelta;
   if (currentIndex >= static_cast<float>(tableSize))

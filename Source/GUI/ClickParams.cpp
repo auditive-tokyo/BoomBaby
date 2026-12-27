@@ -54,9 +54,14 @@ float computeNoiseAmplitudeScale(const auto &clickUI, float kSr) {
   const auto driveDb =
       static_cast<float>(clickUI.noise.saturator.driveSlider.getValue());
   const int clipType = clickUI.noise.saturator.clipType.getSelected();
-  constexpr float kDefaultSat = 0.7615942f; // tanh(1.0)
-  const float afterSat =
-      Saturator::process(bpfScale, driveDb, clipType) / kDefaultSat;
+  // DSP と同じ「BPF → 安全用リミット → Drive」。初期値で 1.0 になるよう揃える
+  const float limited = Saturator::safetyLimit(bpfScale);
+  Saturator::Drive drive;
+  drive.prepare(static_cast<double>(kSr));
+  const float up = drive.process(limited, driveDb, clipType);
+  drive.reset();
+  const float down = drive.process(-limited, driveDb, clipType);
+  const float afterSat = 0.5f * (up - down) / Saturator::safetyLimit(1.0f);
 
   float filterScale = 1.0f;
   if (const auto hpfFreq = static_cast<float>(clickUI.hpf.slider.getValue());
@@ -345,6 +350,19 @@ void BoomBabyAudioProcessorEditor::setupClickParams() {
   addAndMakeVisible(clickUI.sample.pitch.slider);
   addAndMakeVisible(clickUI.sample.pitch.label);
 
+  // Start: サンプルの開始位置（見出し行の右側）
+  auto &start = clickUI.sample.start;
+  start.setup("start:", UIConstants::Colours::clickArc);
+  start.setSampleStartRange();
+  start.slider.onValueChange = [this] {
+    const auto ms = static_cast<float>(clickUI.sample.start.slider.getValue());
+    processorRef.clickEngine().sampler().setStartMs(ms);
+    syncParam(ParamIDs::clickSampleStart, ms);
+    refreshClickSampleProvider();
+  };
+  addChildComponent(start.label); // Sample モードのときだけ表示する
+  addChildComponent(start.slider);
+
   // Amp: 0–200%（Sub Amp と同等）
   styleClickKnob(clickUI.sample.amp.slider, clickKnobLAF);
   clickUI.sample.amp.slider.setRange(0.0, 200.0, 0.1);
@@ -406,6 +424,7 @@ void BoomBabyAudioProcessorEditor::setupClickParams() {
     syncParam(ParamIDs::clickSampleDecay, durMs);
     bakeLut(envDatas.clickAmp, processorRef.clickEngine().clickAmpLut(), durMs);
     envelopeCurveEditor.setClickDecayMs(durMs);
+    clickUI.repaintOrRefreshFn();
     updateDisplayDuration();
   };
   // ※ LUT は syncUIFromState() → onEnvelopeChanged() で正しい値にベイクされる
@@ -432,9 +451,7 @@ void BoomBabyAudioProcessorEditor::setupClickParams() {
   clickUI.sample.loadButton.setOnClear([this] {
     processorRef.clickEngine().sampler().unloadSample();
     clickUI.sample.loadedFilePath.clear();
-    clickUI.sample.thumbMin.clear();
-    clickUI.sample.thumbMax.clear();
-    clickUI.sample.thumbDurSec = 0.0;
+    clickUI.sample.preview.clear();
     clickUI.sample.loadButton.setButtonText("Drop or Click to Load");
     clickUI.sample.loadButton.setTooltip({});
     clickUI.sample.loadButton.setHasFile(false);
@@ -486,6 +503,7 @@ void BoomBabyAudioProcessorEditor::setupClickParams() {
   InfoBox::setInfo(clickUI.lpf.qSlider, InfoText::clickLpfQ);
   InfoBox::setInfo(clickUI.lpf.slope, InfoText::clickLpfSlope);
   InfoBox::setInfo(clickUI.sample.pitch.slider, InfoText::clickSamplePitch);
+  InfoBox::setInfo(clickUI.sample.start.slider, InfoText::clickSampleStart);
   InfoBox::setInfo(clickUI.sample.amp.slider, InfoText::clickSampleAmp);
   InfoBox::setInfo(clickUI.sample.decay.slider, InfoText::clickSampleDecay);
   InfoBox::setInfo(clickUI.sample.loadButton, InfoText::clickSampleLoad);
@@ -589,6 +607,7 @@ void BoomBabyAudioProcessorEditor::ClickUI::setModeVisible(bool isSample) {
         static_cast<juce::Component *>(&sample.decay.slider),
         static_cast<juce::Component *>(&sample.decay.label)})
     c->setVisible(isSample);
+  sample.start.setVisible(isSample);
 }
 
 void BoomBabyAudioProcessorEditor::applyClickMode(int modeId) {
@@ -661,73 +680,29 @@ void BoomBabyAudioProcessorEditor::onClickSampleFileChosen(
       "clickSamplePath", clickUI.sample.loadedFilePath, nullptr);
   processorRef.clickEngine().sampler().loadSample(file);
 
-  if (!processorRef.clickEngine().sampler().copyThumbnail(
-          clickUI.sample.thumbMin, clickUI.sample.thumbMax))
+  const auto &sampler = processorRef.clickEngine().sampler();
+  if (!sampler.isLoaded())
     return;
-  clickUI.sample.thumbDurSec =
-      processorRef.clickEngine().sampler().durationSec();
+  clickUI.sample.preview.setSource(sampler.sourceBuffer(),
+                                   sampler.sampleRate());
   refreshClickSampleProvider();
 }
 
 void BoomBabyAudioProcessorEditor::refreshClickSampleProvider() {
-  if (clickUI.sample.thumbMin.empty() || clickUI.sample.thumbDurSec <= 0.0)
+  if (!clickUI.sample.preview.hasSource())
     return;
 
-  const auto semitones =
-      static_cast<float>(clickUI.sample.pitch.slider.getValue());
-  const float speedRatio = std::pow(2.0f, semitones / 12.0f);
-  const double durSec =
-      clickUI.sample.thumbDurSec / static_cast<double>(speedRatio);
+  const auto wave = clickUI.sample.preview.get(
+      {WaveformUtils::readChainSettings(clickUI.hpf, clickUI.lpf,
+                                        clickUI.noise.saturator),
+       previewSampleRate(),
+       static_cast<float>(clickUI.sample.pitch.slider.getValue()),
+       static_cast<float>(clickUI.sample.decay.slider.getValue()),
+       static_cast<float>(clickUI.sample.start.slider.getValue())});
 
-  // Drive + ClipType を thumb min/max に適用（Saturator は単調関数なので
-  // min/max への直接適用で精確）
-  const auto driveDb =
-      static_cast<float>(clickUI.noise.saturator.driveSlider.getValue());
-  const int clipType = clickUI.noise.saturator.clipType.getSelected();
-  const std::size_t n = clickUI.sample.thumbMin.size();
-  auto minPtr = std::make_shared<std::vector<float>>(n);
-  auto maxPtr = std::make_shared<std::vector<float>>(n);
-  for (std::size_t i = 0; i < n; ++i) {
-    (*minPtr)[i] =
-        Saturator::process(clickUI.sample.thumbMin[i], driveDb, clipType);
-    (*maxPtr)[i] =
-        Saturator::process(clickUI.sample.thumbMax[i], driveDb, clipType);
-  }
-
-  // HPF / LPF を thumb データに適用（DSP: Saturator → HPF → LPF の順）
-  const double rawSr = processorRef.getSampleRate();
-  const float sr = rawSr > 0.0 ? static_cast<float>(rawSr) : 44100.0f;
-  if (const auto hpfFreq = static_cast<float>(clickUI.hpf.slider.getValue());
-      hpfFreq > 20.5f) {
-    const auto hpfQ = static_cast<float>(clickUI.hpf.qSlider.getValue());
-    const int hpfSlope = clickUI.hpf.slope.getSlope();
-    int hpfStages = 1;
-    if (hpfSlope >= 48)
-      hpfStages = 4;
-    else if (hpfSlope >= 24)
-      hpfStages = 2;
-    SvfPassUtils::applySvfPass(*minPtr, hpfFreq, hpfQ, hpfStages, 0, sr);
-    SvfPassUtils::applySvfPass(*maxPtr, hpfFreq, hpfQ, hpfStages, 0, sr);
-  }
-  if (const auto lpfFreq = static_cast<float>(clickUI.lpf.slider.getValue());
-      lpfFreq < 19999.5f) {
-    const auto lpfQ = static_cast<float>(clickUI.lpf.qSlider.getValue());
-    const int lpfSlope = clickUI.lpf.slope.getSlope();
-    int lpfStages = 1;
-    if (lpfSlope >= 48)
-      lpfStages = 4;
-    else if (lpfSlope >= 24)
-      lpfStages = 2;
-    SvfPassUtils::applySvfPass(*minPtr, lpfFreq, lpfQ, lpfStages, 1, sr);
-    SvfPassUtils::applySvfPass(*maxPtr, lpfFreq, lpfQ, lpfStages, 1, sr);
-  }
-
+  // Amp とフェードアウトは描画側（clickSampleWave）で掛ける
   envelopeCurveEditor.setClickPreviewProvider(
-      [minPtr, maxPtr, durSec](float timeSec) {
-        // A/D/R なし: サンプル全体の実ピーク幅をそのまま返す
-        return WaveformUtils::computePreview(*minPtr, *maxPtr, durSec, 0.0f,
-                                             static_cast<float>(durSec) + 1.0f,
-                                             0.0f, timeSec);
+      [wave](float startSec, float endSec) {
+        return wave->range(startSec, endSec);
       });
-  envelopeCurveEditor.repaint();
 }

@@ -79,6 +79,17 @@ jobs:
           [[ -d "$VST3" ]] || { echo "::error::VST3 bundle not found"; exit 1; }
           [[ -d "$AU"   ]] || { echo "::error::AU bundle not found";   exit 1; }
 
+          # ランナーの macOS が新しくなっても、古い macOS で開けるものだけを配布する
+          MIN_VERSION=$(sed -n 's/^set(BOOMBABY_MACOS_MIN_VERSION "\([0-9.]*\)").*/\1/p' CMakeLists.txt)
+          [[ -n "$MIN_VERSION" ]] || { echo "::error::BOOMBABY_MACOS_MIN_VERSION not found"; exit 1; }
+          for BUNDLE in "$VST3" "$AU"; do
+            BUILT_FOR=$(vtool -show-build "$BUNDLE/Contents/MacOS/BoomBaby" | awk '$1 == "minos" { print $2 }' | sort -u)
+            [[ "$BUILT_FOR" == "$MIN_VERSION" ]] || {
+              echo "::error::$(basename "$BUNDLE") is built for macOS ${BUILT_FOR:-unknown}, expected $MIN_VERSION"
+              exit 1
+            }
+          done
+
           (cd "$(dirname "$VST3")"  && zip -r "$GITHUB_WORKSPACE/BoomBaby-${VERSION}-VST3-macOS.zip" "BoomBaby.vst3")
           (cd "$(dirname "$AU")"    && zip -r "$GITHUB_WORKSPACE/BoomBaby-${VERSION}-AU-macOS.zip"   "BoomBaby.component")
 

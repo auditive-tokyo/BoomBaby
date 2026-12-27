@@ -1,7 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include "ConstantWav.h"
 #include "DSP/DirectEngine.h"
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -253,4 +255,161 @@ TEST_CASE("DirectEngine: passthrough stops after maxDuration",
   }
   // 後半 256 サンプルのうち大半がゼロ（5ms ≈ 220 samples なのでほぼ全部ゼロ）
   REQUIRE(silentCount > (kBlockSize / 2) - 10);
+}
+
+// ─── Drive 0 / 共振の保護 ───────────────────────────────────────
+
+namespace {
+/// 200Hz → 50Hz に下がるキック風の信号（ピーク約 1.0）
+std::vector<float> makeKickInput(int numSamples) {
+  std::vector<float> out(static_cast<std::size_t>(numSamples));
+  float phase = 0.0f;
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    const float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
+    phase += juce::MathConstants<float>::twoPi *
+             (50.0f + 150.0f * std::exp(-t / 0.03f)) /
+             static_cast<float>(kSampleRate);
+    out[i] = std::sin(phase) * std::exp(-t / 0.25f);
+  }
+  return out;
+}
+
+/// 入力を通しで処理し、モノの出力を返す
+std::vector<float> renderAll(DirectEngine &e, const std::vector<float> &input) {
+  std::vector<float> out;
+  juce::AudioBuffer<float> buf(2, kBlockSize);
+  e.triggerNote(0);
+  for (std::size_t pos = 0; pos + kBlockSize <= input.size();
+       pos += kBlockSize) {
+    buf.clear();
+    const std::span<const float> block(input.data() + pos, kBlockSize);
+    e.renderPassthrough(buf, block, block, kBlockSize, kSampleRate);
+    out.insert(out.end(), e.scratchData(), e.scratchData() + kBlockSize);
+  }
+  return out;
+}
+} // namespace
+
+// Drive 0・フィルタなしなら、ClipType によらず入力がそのまま出ることを確認する
+TEST_CASE("DirectEngine: zero drive without filters passes input unchanged",
+          "[direct_engine]") {
+  const auto input = makeKickInput(kBlockSize * 8);
+  for (int clipType = 0; clipType <= 2; ++clipType) {
+    auto engine = makePassthroughEngine();
+    engine->setClipType(clipType);
+    engine->setDriveDb(0.0f);
+    const auto out = renderAll(*engine, input);
+    float diff = 0.0f;
+    for (std::size_t i = 0; i < out.size(); ++i)
+      diff = std::max(diff, std::abs(out[i] - input[i]));
+    CHECK(diff < 1e-4f);
+  }
+}
+
+// 48dB/oct・最大 Q でも、Drive と ClipType によらず 0dBFS を超えないことを確認する
+TEST_CASE("DirectEngine: filter resonance never exceeds full scale",
+          "[direct_engine]") {
+  const auto input = makeKickInput(kBlockSize * 20);
+  for (int clipType = 0; clipType <= 2; ++clipType)
+    for (const float driveDb : {0.0f, 0.5f, 24.0f})
+      for (const bool useHpf : {true, false}) {
+        INFO("clip " << clipType << " drive " << driveDb << " hpf " << useHpf);
+        auto engine = makePassthroughEngine();
+        engine->setClipType(clipType);
+        engine->setDriveDb(driveDb);
+        if (useHpf) {
+          engine->setHpfFreq(60.0f);
+          engine->setHpfQ(18.0f);
+          engine->setHpfSlope(48);
+        } else {
+          engine->setLpfFreq(200.0f);
+          engine->setLpfQ(18.0f);
+          engine->setLpfSlope(48);
+        }
+        float peak = 0.0f;
+        for (const float s : renderAll(*engine, input))
+          peak = std::max(peak, std::abs(s));
+        CHECK(peak > 0.9f); // 実際に共振している
+        CHECK(peak <= 1.0f);
+      }
+}
+
+// ─── Sample モードの発音位置と停止 ──────────────────────────────
+
+namespace {
+constexpr float kSampleValue = 0.5f;
+
+/// 値がずっと 0.5 のサンプルを読み込んだ、Sample モードの DirectEngine
+std::unique_ptr<DirectEngine> makeSampleEngine(int sampleLength) {
+  auto e = makePassthroughEngine();
+  e->setPassthroughMode(false);
+  const ConstantWav wav(sampleLength, kSampleValue, kSampleRate);
+  e->sampler().loadSample(wav.file());
+  REQUIRE(e->sampler().isLoaded());
+  return e;
+}
+
+/// 1 ブロック鳴らして L を返す（L と R が同じことも確かめる）
+std::vector<float> renderSampleBlock(DirectEngine &e) {
+  juce::AudioBuffer<float> buf(2, kBlockSize);
+  buf.clear();
+  e.render(buf, kBlockSize, true, kSampleRate);
+  std::vector<float> out(buf.getReadPointer(0),
+                         buf.getReadPointer(0) + kBlockSize);
+  CHECK(std::equal(out.begin(), out.end(), buf.getReadPointer(1)));
+  return out;
+}
+
+/// [from, to) がすべて value か
+bool allEqual(const std::vector<float> &v, int from, int to, float value) {
+  return std::all_of(v.begin() + from, v.begin() + to, [value](float x) {
+    return std::abs(x - value) < 1.0e-4f;
+  });
+}
+} // namespace
+
+// ブロックの途中のノートは、その位置ちょうどから鳴る
+TEST_CASE("DirectEngine: sample starts at the note position in the block",
+          "[direct_engine]") {
+  constexpr int noteOn = 100;
+  auto engine = makeSampleEngine(4096);
+  engine->triggerNote(noteOn);
+
+  const auto out = renderSampleBlock(*engine);
+  CHECK(allEqual(out, 0, noteOn, 0.0f));
+  CHECK(allEqual(out, noteOn, kBlockSize, kSampleValue));
+  // 次のブロックでは、もう待たずに続きが鳴る
+  CHECK(allEqual(renderSampleBlock(*engine), 0, kBlockSize, kSampleValue));
+}
+
+// サンプルが長くても、Decay の長さで止まり、そのあとは無音のまま
+TEST_CASE("DirectEngine: sample stops at the decay time", "[direct_engine]") {
+  constexpr int decaySamples = 441; // 10ms
+  auto engine = makeSampleEngine(4096);
+  engine->setMaxDurationMs(10.0f);
+  engine->triggerNote(0);
+
+  const auto out = renderSampleBlock(*engine);
+  CHECK(allEqual(out, 0, decaySamples - 1, kSampleValue));
+  CHECK(allEqual(out, decaySamples + 1, kBlockSize, 0.0f));
+  CHECK(allEqual(renderSampleBlock(*engine), 0, kBlockSize, 0.0f));
+}
+
+// サンプルが Decay より短いときは、サンプルの終わりから無音になる。
+// 開始位置をずらすと、その分だけ早く終わる
+TEST_CASE("DirectEngine: sample shorter than the decay ends in silence",
+          "[direct_engine]") {
+  constexpr int length = 300;
+  constexpr int startSamples = 100;
+  auto engine = makeSampleEngine(length);
+  engine->sampler().setStartMs(
+      static_cast<float>(startSamples * 1000.0 / kSampleRate));
+  engine->triggerNote(0);
+
+  const auto out = renderSampleBlock(*engine);
+  constexpr int fadeIn = 45; // 途中から始めるときの 1ms のフェードイン
+  constexpr int end = length - startSamples;
+  CHECK(allEqual(out, fadeIn, end - 2, kSampleValue));
+  CHECK(allEqual(out, end + 1, kBlockSize, 0.0f));
+  CHECK(allEqual(renderSampleBlock(*engine), 0, kBlockSize, 0.0f));
 }

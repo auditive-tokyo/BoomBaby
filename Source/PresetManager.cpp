@@ -111,17 +111,30 @@ bool PresetManager::loadPreset(const juce::File &presetDir) {
   resolvePath("clickSamplePath");
   resolvePath("directSamplePath");
 
-  // APVTS state 差し替え
+  // XML 内の presetName 属性が古い名前の場合があるので、ディレクトリ名を正とする
+  applyPresetState(state, presetDir.getFileNameWithoutExtension());
+  return true;
+}
+
+void PresetManager::loadStartupPreset() {
+  const auto xml = juce::XmlDocument::parse(
+      juce::String::fromUTF8(BinaryData::sub_osc_only_state_xml,
+                             BinaryData::sub_osc_only_state_xmlSize));
+  if (!xml)
+    return;
+  if (const auto state = juce::ValueTree::fromXml(*xml); state.isValid())
+    applyPresetState(state, "sub osc only");
+}
+
+void PresetManager::applyPresetState(const juce::ValueTree &state,
+                                     const juce::String &name) {
   apvts_.replaceState(state);
-  // XML 内の presetName 属性が古い名前の場合でも上書きされないよう、
-  // ディレクトリ名を正とし、applyRestoredState() より先に両方更新する
-  currentPresetName_ = presetDir.getFileNameWithoutExtension();
-  apvts_.state.setProperty("presetName", currentPresetName_, nullptr);
+  // applyRestoredState() が古い名前で上書きしないよう、先に両方更新する
+  currentPresetName_ = name;
+  apvts_.state.setProperty("presetName", name, nullptr);
 
   if (onStateReplaced_)
     onStateReplaced_();
-
-  return true;
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -207,13 +220,21 @@ void PresetManager::expandFactoryPresets() const {
     int directSize = 0;
   };
 
-  const std::array<FactoryEntry, 3> entries = {{
-      {"default",      BinaryData::default_state_xml,
-       BinaryData::default_state_xmlSize},
-      {"junglist",     BinaryData::junglist_state_xml,
-       BinaryData::junglist_state_xmlSize,
-       nullptr, 0,
+  const std::array<FactoryEntry, 7> entries = {{
+      {"dark heavy", BinaryData::dark_heavy_state_xml,
+       BinaryData::dark_heavy_state_xmlSize, nullptr, 0,
+       BinaryData::dark_heavy_direct_wav,
+       BinaryData::dark_heavy_direct_wavSize},
+      {"deep air", BinaryData::deep_air_state_xml,
+       BinaryData::deep_air_state_xmlSize, nullptr, 0,
+       BinaryData::deep_air_direct_wav, BinaryData::deep_air_direct_wavSize},
+      {"hat", BinaryData::hat_state_xml, BinaryData::hat_state_xmlSize},
+      {"junglist", BinaryData::junglist_state_xml,
+       BinaryData::junglist_state_xmlSize, nullptr, 0,
        BinaryData::junglist_direct_wav, BinaryData::junglist_direct_wavSize},
+      {"wavy", BinaryData::wavy_state_xml, BinaryData::wavy_state_xmlSize},
+      {"wavy dist", BinaryData::wavy_dist_state_xml,
+       BinaryData::wavy_dist_state_xmlSize},
       {"sub osc only", BinaryData::sub_osc_only_state_xml,
        BinaryData::sub_osc_only_state_xmlSize},
   }};

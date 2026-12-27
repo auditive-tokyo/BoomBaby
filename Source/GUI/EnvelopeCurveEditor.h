@@ -3,15 +3,17 @@
 #include <array>
 #include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <memory>
 #include <optional>
 
-#include "../DSP/SubOscillator.h" // WaveShape enum
+#include "PhaseCancellation.h"
+#include "WaveformUtils.h"
 
 class EnvelopeData;
 
 /// Gain / Freq Envelope カーブエディタ
 ///
-/// 波形プレビュー: sin(位相累積(freqHz)) × gainEnv(t) を描画
+/// 波形プレビュー: 各チャンネルの DSP と同じ計算をした波形を描画
 /// オーバーレイ: 編集中のエンベロープ（Gain / Freq / Saturate /
 /// Mix）のカーブ＋制御点
 class EnvelopeCurveEditor : public juce::Component {
@@ -29,41 +31,32 @@ public:
   enum class EditTarget { amp, freq, saturate, mix, clickAmp, directAmp, none };
   void setEditTarget(EditTarget target);
 
-  /// 波形プレビュー用: 選択波形を設定（Sine/Tri/Square/Saw）
-  void setWaveShape(WaveShape shape);
+  /// Sub の波形（SubPreview の計算結果）を設定。
+  /// repaint は呼び出し元が責任を持つ
+  void setSubWave(std::shared_ptr<const WaveformUtils::RenderedWave> wave);
 
-  /// 波形プレビュー用: Mix 値を設定（-1.0〜+1.0）
-  void setPreviewMix(float mix);
+  /// Sub と Direct の低音が打ち消し合っている場所を設定（nullptr = 表示なし）。
+  /// repaint は呼び出し元が責任を持つ
+  void setCancellation(std::shared_ptr<const PhaseCancellation::Map> map);
+
+  /// 区間 [startSec, endSec] の {min, max} を返す関数
+  using WaveRangeFn = std::function<std::pair<float, float>(float, float)>;
 
   /// Direct チャンネル波形オーバーレイ用プロバイダーを設定。
-  /// fn(timeSec) → {min, max}（-1、1）の波形値を返すラムダ。
+  /// fn(startSec, endSec) → その区間の波形の {min, max} を返すラムダ。
   /// nullptr を渡すとオーバーレイを無効化。
-  void setDirectProvider(std::function<std::pair<float, float>(float)> fn);
-
-  /// リアルタイム入力波形データを設定（Direct パススルーモード用、UI
-  /// スレッドから呼ぶ） pixels: コンポーネント幅分の {min, max} ペア配列。
-  void setRealtimePixels(std::vector<std::pair<float, float>> pixels);
-  /// リアルタイム入力波形表示モード切り替え（true: 入力波形 / false:
-  /// サンプルプレビュー）
-  void setUseRealtimeInput(bool use) noexcept;
+  void setDirectProvider(WaveRangeFn fn);
 
   /// Click 波形オーバーレイ用プロバイダーを設定。
-  /// fn(timeSec) → {min, max}（-1〜1）の波形値を返すラムダ。
+  /// fn(startSec, endSec) → その区間の波形の {min, max} を返すラムダ。
   /// nullptr を渡すとオーバーレイを無効化。
-  void
-  setClickPreviewProvider(std::function<std::pair<float, float>(float)> fn);
+  void setClickPreviewProvider(WaveRangeFn fn);
 
   /// Click Sample Decay 期間を設定（5msフェードアウトの基準）
   void setClickDecayMs(float ms);
 
   /// Noise モード用: fn(timeSec) → 振幅 0〜1 を返す。±env の帯として描画。
   void setClickNoiseEnvProvider(std::function<float(float)> fn);
-
-  /// 波形プレビュー用: Tone1〜Tone4 倍音ゲインを設定（harmonicNum: 1〜4）
-  void setPreviewHarmonicGain(int harmonicNum, float gain);
-
-  /// 表示するサイン波のサイクル数を設定
-  void setDisplayCycles(float cycles);
 
   /// エンベロープの表示期間（ms）を設定
   void setDisplayDurationMs(float ms);
@@ -117,6 +110,11 @@ private:
   };
   CoordMapper makeCoords() const noexcept;
 
+  /// ピクセル x の位置の打ち消しの強さ（0〜1）
+  float cancellationAt(const CoordMapper &c, float x) const;
+  /// 操作できるものがない位置の InfoBox 表示（打ち消しの上なら説明を出す）
+  void updateBackgroundInfo(const CoordMapper &c, float x);
+
   // ── ヒットテスト群 ──
   struct HitTester {
     /// ピクセル空間でのポイントヒット判定（-1: なし）
@@ -137,12 +135,11 @@ private:
                                 const CoordMapper &c, float centreY);
     static void directWaveform(const EnvelopeCurveEditor &e, juce::Graphics &g,
                                const CoordMapper &c, float centreY);
+    static void cancellation(const EnvelopeCurveEditor &e, juce::Graphics &g,
+                             const CoordMapper &c);
     static void envelopeOverlay(const EnvelopeCurveEditor &e, juce::Graphics &g,
                                 const CoordMapper &c);
     static void timeline(juce::Graphics &g, const CoordMapper &c, float totalH);
-    /// Mix + 波形選択に応じた1サンプルを返す
-    static float previewWaveValue(const EnvelopeCurveEditor &e, float sinVal,
-                                  float mix, float phase);
     /// ホバー / ドラッグ中ポイントの値ツールチップを描画
     static void pointTooltip(const EnvelopeCurveEditor &e, juce::Graphics &g,
                              const CoordMapper &c);
@@ -161,14 +158,11 @@ private:
   EditTarget editTarget = EditTarget::amp;
   float displayDurationMs = 300.0f;
 
-  // ── Sub 波形プレビュー設定 ──
-  struct WavePreview {
-    WaveShape shape = WaveShape::Sine;
-    float mix = 0.0f;
-    std::array<float, 4> harmonicGains = {0.0f, 0.0f, 0.0f, 0.0f};
-    float displayCycles = 4.0f;
-  };
-  WavePreview wavePreview_;
+  // ── Sub 波形プレビュー ──
+  std::shared_ptr<const WaveformUtils::RenderedWave> subWave_;
+
+  // ── Sub と Direct の打ち消し ──
+  std::shared_ptr<const PhaseCancellation::Map> cancellation_;
 
   struct DragState {
     int pointIndex{-1};
@@ -183,20 +177,14 @@ private:
 
   // ── Click プレビュー状態 ──
   struct ClickPreview {
-    std::function<std::pair<float, float>(float)> sampleFn;
+    WaveRangeFn sampleFn;
     float decayMs = 300.0f;
     std::function<float(float)> noiseEnvFn;
   };
   ClickPreview clickPreview_;
 
   // ── Direct プレビュー状態 ──
-  struct DirectPreview {
-    std::function<std::pair<float, float>(float)> fn;
-    std::vector<std::pair<float, float>>
-        realtimePixels; ///< リアルタイム per-pixel {min,max}
-    bool useRealtime = false;
-  };
-  DirectPreview directPreview_;
+  WaveRangeFn directWaveFn_;
 
   int hoverPointIndex_{
       -1}; ///< mouseMove で検出したホバー中ポイント（-1: なし）
@@ -209,6 +197,17 @@ private:
     bool subSoloed = false;
     bool clickSoloed = false;
     bool directSoloed = false;
+
+    bool anySolo() const noexcept {
+      return subSoloed || clickSoloed || directSoloed;
+    }
+    bool sub() const noexcept { return !subMuted && (!anySolo() || subSoloed); }
+    bool click() const noexcept {
+      return !clickMuted && (!anySolo() || clickSoloed);
+    }
+    bool direct() const noexcept {
+      return !directMuted && (!anySolo() || directSoloed);
+    }
   };
   ChannelVisibility channelVis_;
 

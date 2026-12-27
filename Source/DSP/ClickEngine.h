@@ -2,6 +2,7 @@
 
 #include "EnvelopeLutManager.h"
 #include "SamplePlayer.h"
+#include "Saturator.h"
 
 #include <array>
 #include <atomic>
@@ -110,7 +111,7 @@ private:
     int lpfStages;
   };
   FilterFlags setupFilters(float sr);
-  /// フィルタチェーン（Drive→HPF/LPF→共振整形）を 1ch 分処理
+  /// フィルタチェーン（Drive→HPF/LPF→安全用リミット）を 1ch 分処理
   float processFilterChain(const FilterFlags &flags, int ch, float s);
   /// Sampleモードの停止判定用時間（サンプル数）を計算
   float computeMaxTimeSamples(float sr, int mode, double playRate) const;
@@ -131,6 +132,8 @@ private:
   // ── ポスト HPF / LPF（カスケード最大4段）──
   std::array<juce::dsp::StateVariableTPTFilter<float>, kMaxCascade> hpfs_;
   std::array<juce::dsp::StateVariableTPTFilter<float>, kMaxCascade> lpfs_;
+
+  std::array<Saturator::Drive, 2> drives_; ///< L / R（Noise は L のみ）
 
   juce::Random random_;  // Noise モード用 RNG
   SamplePlayer sampler_; // Sample モード用

@@ -4,11 +4,13 @@
 
 |                  |                                                         |
 | ---------------- | ------------------------------------------------------- |
-| **OS**           | macOS only (Windows / Linux not supported at this time) |
+| **OS**           | macOS 11 or later (Windows / Linux not supported at this time) |
 | **Architecture** | Apple Silicon (arm64) — Intel Macs are not supported    |
 | **Formats**      | AUv2, VST3                                              |
 
 > The distributed binary is arm64-only and is not a universal build.
+>
+> Tested on macOS 15 only; other versions are untested. Version 0.9.0 requires macOS 15 or later.
 
 ---
 

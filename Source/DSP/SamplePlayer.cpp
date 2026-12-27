@@ -1,4 +1,5 @@
 #include "SamplePlayer.h"
+#include "StartFade.h"
 #include <algorithm>
 
 // ────────────────────────────────────────────────────
@@ -29,43 +30,22 @@ void SamplePlayer::loadSample(const juce::File &file) {
   reader->read(&buf, 0, maxSamples, 0, true, true);
 
   // 常に 2ch（ステレオ）で保持。モノソースは ch0 を ch1 にコピー
-  juce::AudioBuffer<float> stereo(2, maxSamples);
-  stereo.copyFrom(0, 0, buf, 0, 0, maxSamples);
+  auto stereo = std::make_shared<juce::AudioBuffer<float>>(2, maxSamples);
+  stereo->copyFrom(0, 0, buf, 0, 0, maxSamples);
   if (buf.getNumChannels() >= 2)
-    stereo.copyFrom(1, 0, buf, 1, 0, maxSamples);
+    stereo->copyFrom(1, 0, buf, 1, 0, maxSamples);
   else
-    stereo.copyFrom(1, 0, buf, 0, 0, maxSamples);
+    stereo->copyFrom(1, 0, buf, 0, 0, maxSamples);
 
   const double fileSr = reader->sampleRate;
 
-  // 波形サムネイル事前計算（モノ平均で表示）
-  {
-    constexpr int kThumbBins = 512;
-    const int total = maxSamples;
-    const float *srcL = stereo.getReadPointer(0);
-    const float *srcR = stereo.getReadPointer(1);
-    thumbMin_.resize(static_cast<std::size_t>(kThumbBins));
-    thumbMax_.resize(static_cast<std::size_t>(kThumbBins));
-    for (int bin = 0; bin < kThumbBins; ++bin) {
-      const int s = (bin * total) / kThumbBins;
-      const int e = ((bin + 1) * total) / kThumbBins;
-      float mn = 0.0f;
-      float mx = 0.0f;
-      for (int j = s; j < e; ++j) {
-        const float val = (srcL[j] + srcR[j]) * 0.5f;
-        mn = std::min(mn, val);
-        mx = std::max(mx, val);
-      }
-      thumbMin_[static_cast<std::size_t>(bin)] = mn;
-      thumbMax_[static_cast<std::size_t>(bin)] = mx;
-    }
-    durationSec_.store(static_cast<double>(total) / fileSr);
-  }
+  durationSec_.store(static_cast<double>(maxSamples) / fileSr);
 
-  // スピンロックで保護しながらスワップ
+  // スピンロックで保護しながらスワップ（旧バッファの解放はロックの外で行う）
+  std::shared_ptr<const juce::AudioBuffer<float>> next = std::move(stereo);
   {
     const juce::SpinLock::ScopedLockType lk(sampleLock_);
-    buffer_ = std::move(stereo);
+    buffer_.swap(next);
     sampleSampleRate_ = fileSr;
   }
 
@@ -73,28 +53,14 @@ void SamplePlayer::loadSample(const juce::File &file) {
 }
 
 void SamplePlayer::unloadSample() {
+  std::shared_ptr<const juce::AudioBuffer<float>> old;
   {
     const juce::SpinLock::ScopedLockType lk(sampleLock_);
-    buffer_.setSize(0, 0);
+    buffer_.swap(old);
   }
-  thumbMin_.clear();
-  thumbMax_.clear();
   durationSec_.store(0.0);
   playheadSamples_ = 0.0;
   loaded_.store(false);
-}
-
-// ────────────────────────────────────────────────────
-// メタ情報
-// ────────────────────────────────────────────────────
-
-bool SamplePlayer::copyThumbnail(std::vector<float> &outMin,
-                                 std::vector<float> &outMax) const noexcept {
-  if (!loaded_.load())
-    return false;
-  outMin = thumbMin_;
-  outMax = thumbMax_;
-  return true;
 }
 
 // ────────────────────────────────────────────────────
@@ -104,13 +70,19 @@ bool SamplePlayer::copyThumbnail(std::vector<float> &outMin,
 SamplePlayer::LockedView SamplePlayer::lock() noexcept {
   LockedView v;
   v.lock = std::make_unique<juce::SpinLock::ScopedTryLockType>(sampleLock_);
-  if (v.lock->isLocked() && loaded_.load()) {
-    v.data = buffer_.getReadPointer(0);
-    v.dataR = buffer_.getNumChannels() >= 2 ? buffer_.getReadPointer(1)
-                                            : buffer_.getReadPointer(0);
-    v.length = buffer_.getNumSamples();
+  if (v.lock->isLocked() && loaded_.load() && buffer_ != nullptr) {
+    v.data = buffer_->getReadPointer(0);
+    v.dataR = buffer_->getReadPointer(1); // ロード時に必ず 2ch 化している
+    v.length = buffer_->getNumSamples();
   }
   return v;
+}
+
+float SamplePlayer::startGain() const noexcept {
+  if (startSamples_ <= 0.0)
+    return 1.0f;
+  return StartFade::gain((playheadSamples_ - startSamples_) * 1000.0 /
+                         sampleSampleRate_);
 }
 
 float SamplePlayer::readInterpolated(const float *srcData, int srcLen,
@@ -123,7 +95,8 @@ float SamplePlayer::readInterpolated(const float *srcData, int srcLen,
   const int i1 = juce::jmin(i0 + 1, srcLen - 1);
   const auto frac =
       static_cast<float>(playheadSamples_ - static_cast<double>(i0));
-  const float s = srcData[i0] * (1.0f - frac) + srcData[i1] * frac;
+  const float gain = startGain();
+  const float s = (srcData[i0] * (1.0f - frac) + srcData[i1] * frac) * gain;
   playheadSamples_ += playRate;
   return s;
 }
@@ -141,8 +114,9 @@ std::pair<float, float> SamplePlayer::readInterpolatedStereo(const float *srcL,
   const int i1 = juce::jmin(i0 + 1, srcLen - 1);
   const auto frac =
       static_cast<float>(playheadSamples_ - static_cast<double>(i0));
-  const float l = srcL[i0] * (1.0f - frac) + srcL[i1] * frac;
-  const float r = srcR[i0] * (1.0f - frac) + srcR[i1] * frac;
+  const float gain = startGain();
+  const float l = (srcL[i0] * (1.0f - frac) + srcL[i1] * frac) * gain;
+  const float r = (srcR[i0] * (1.0f - frac) + srcR[i1] * frac) * gain;
   playheadSamples_ += playRate;
   return {l, r};
 }

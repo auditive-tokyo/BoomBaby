@@ -1,6 +1,14 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(BoomBaby VERSION 0.9.0)
+# 指定しないと、ビルドした環境の macOS がそのまま最低バージョンになり、
+# それより古い macOS で開けなくなる。project() より前に書く
+set(BOOMBABY_MACOS_MIN_VERSION "11.0")
+if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "${BOOMBABY_MACOS_MIN_VERSION}"
+        CACHE STRING "Oldest macOS version the binaries run on." FORCE)
+endif()
+
+project(BoomBaby VERSION 0.9.1)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,12 +56,15 @@ target_sources(BoomBaby
         Source/GUI/InfoBox.h
         Source/GUI/InfoBox.cpp
         Source/GUI/InfoBoxText.h
+        Source/GUI/InputCapture.h
         Source/GUI/ChannelFader.h
         Source/GUI/ChannelFader.cpp
         Source/GUI/MasterFader.h
         Source/GUI/MasterFader.cpp
         Source/GUI/WaveformUtils.h
         Source/GUI/SampleChooserUtils.h
+        Source/GUI/SubPreview.h
+        Source/GUI/PhaseCancellation.h
         Source/GUI/ClickModeStateUtils.h
         Source/GUI/PresetBar.h
         Source/PresetManager.h
@@ -79,9 +90,15 @@ target_sources(BoomBaby
 
 juce_add_binary_data(BoomBabyPresets
     SOURCES
-        Resources/factory_presets/default_state.xml
+        Resources/factory_presets/dark_heavy_state.xml
+        Resources/factory_presets/dark_heavy_direct.wav
+        Resources/factory_presets/deep_air_state.xml
+        Resources/factory_presets/deep_air_direct.wav
+        Resources/factory_presets/hat_state.xml
         Resources/factory_presets/junglist_state.xml
         Resources/factory_presets/junglist_direct.wav
+        Resources/factory_presets/wavy_state.xml
+        Resources/factory_presets/wavy_dist_state.xml
         Resources/factory_presets/sub_osc_only_state.xml
 )
 
@@ -156,12 +173,16 @@ target_sources(BoomBabyTests PRIVATE
     Tests/TestTransientDetector.cpp
     Tests/TestPluginProcessor.cpp
     Tests/TestEnvelopeData.cpp
+    Tests/TestWaveformUtils.cpp
+    Tests/TestSubPreview.cpp
+    Tests/TestPhaseCancellation.cpp
+    Tests/TestInputCapture.cpp
 )
 target_compile_definitions(BoomBabyTests PRIVATE
     JUCE_USE_CURL=0
     JUCE_WEB_BROWSER=0
     JucePlugin_Name="BoomBaby"
-    JucePlugin_VersionString="0.9.0"
+    JucePlugin_VersionString="0.9.1"
 )
 target_include_directories(BoomBabyTests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source
