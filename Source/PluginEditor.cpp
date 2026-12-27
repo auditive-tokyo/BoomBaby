@@ -588,12 +588,13 @@ void BoomBabyAudioProcessorEditor::syncUIFromState() {
 // APVTS ポーリング（timerCallback 用：サイレント更新）
 // ────────────────────────────────────────────────────
 void BoomBabyAudioProcessorEditor::pollUIFromAPVTS() {
-  // DAW Undo/Redo 検出:
-  // 非パラメータ状態（エンベロープ等）が復元されたら再読み込み
+  // プリセットの読み込みと DAW Undo/Redo の検出:
+  // エディタを開いたときと同じ手順で全体を読み直す。LUT はノブの Decay と
+  // Click のモードを読んで作るので、ノブより先にエンベロープだけを読まない
   if (const int v = processorRef.nonParamStateVersion();
       v != lastSeenStateVersion_) {
     lastSeenStateVersion_ = v;
-    loadEnvelopesFromState();
+    syncUIFromState();
     presetBar.refreshPresetName();
   }
 

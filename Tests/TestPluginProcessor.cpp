@@ -514,3 +514,99 @@ TEST_CASE("hasEditor returns true", "[PluginProcessor]") {
   BoomBabyAudioProcessor p;
   CHECK(p.hasEditor());
 }
+
+// ─────────────────────────────────────────────────────────────────
+// エディタを開いたままプリセットを切り替える
+// ─────────────────────────────────────────────────────────────────
+
+namespace {
+void setStateParam(juce::ValueTree &state, const char *id, float value) {
+  auto param = state.getChildWithProperty("id", id);
+  REQUIRE(param.isValid());
+  param.setProperty("value", value, nullptr);
+}
+
+void restoreState(BoomBabyAudioProcessor &p, const juce::ValueTree &state) {
+  juce::MemoryBlock data;
+  juce::AudioProcessor::copyXmlToBinary(*state.createXml(), data);
+  p.setStateInformation(data.getData(), static_cast<int>(data.getSize()));
+}
+
+/// エディタを作ると残る JUCE の共有オブジェクト（Desktop など）を片付ける。
+/// エディタより先に宣言する
+struct GuiCleanup {
+  GuiCleanup() = default;
+  ~GuiCleanup() { juce::DeletedAtShutdown::deleteAll(); }
+  GuiCleanup(const GuiCleanup &) = delete;
+  GuiCleanup &operator=(const GuiCleanup &) = delete;
+  GuiCleanup(GuiCleanup &&) = delete;
+  GuiCleanup &operator=(GuiCleanup &&) = delete;
+};
+
+/// エディタのタイマー（30fps）を 1 回以上動かす
+void runEditorTimer() {
+  juce::Thread::sleep(60);
+  juce::Timer::callPendingTimersSynchronously();
+}
+
+/// 発音から timeMs 後の音量（末尾のフェードを含む）
+float ampAt(const EnvelopeLutManager &lut, float timeMs) {
+  return EnvelopeLutManager::computeAmp(lut.getActiveLut(), lut.getDurationMs(),
+                                        timeMs);
+}
+} // namespace
+
+TEST_CASE("Editor: restored state fades out at its own decay",
+          "[PluginEditor]") {
+  const GuiCleanup cleanup;
+  BoomBabyAudioProcessor p;
+  prepare(p);
+  const std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
+  runEditorTimer();
+
+  auto state = p.getAPVTS().copyState();
+  for (const float decayMs : {150.0f, 800.0f, 100.0f}) {
+    setStateParam(state, ParamIDs::directDecay, decayMs);
+    setStateParam(state, ParamIDs::clickSampleDecay, decayMs);
+    restoreState(p, state);
+    runEditorTimer();
+
+    INFO("decay " << decayMs);
+    for (const auto *lut :
+         {&p.directEngine().directAmpLut(), &p.clickEngine().clickAmpLut()}) {
+      CHECK_THAT(ampAt(*lut, decayMs - 10.0f), WithinAbs(1.0f, 0.01f));
+      CHECK_THAT(ampAt(*lut, decayMs - 0.05f), WithinAbs(0.0f, 0.01f));
+    }
+  }
+}
+
+TEST_CASE("Editor: restored state keeps the settings of both click modes",
+          "[PluginEditor]") {
+  const GuiCleanup cleanup;
+  BoomBabyAudioProcessor p;
+  prepare(p);
+  const std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
+  runEditorTimer();
+
+  // Noise で開いているエディタに、Sample で保存した設定を読み込む
+  REQUIRE(p.getAPVTS().getRawParameterValue(ParamIDs::clickMode)->load() ==
+          0.0f);
+  auto state = p.getAPVTS().copyState();
+  setStateParam(state, ParamIDs::clickMode, 1.0f);
+  setStateParam(state, ParamIDs::clickHpfFreq, 200.0f);
+  auto noise = state.getChildWithProperty("name", "clickNoise");
+  auto sample = state.getChildWithProperty("name", "clickSample");
+  REQUIRE(noise.isValid());
+  REQUIRE(sample.isValid());
+  noise.setProperty("hpfFreq", 4000.0, nullptr);
+  sample.setProperty("hpfFreq", 200.0, nullptr);
+  restoreState(p, state);
+  runEditorTimer();
+
+  const auto hpfOf = [&p](const char *name) {
+    return static_cast<float>(
+        p.getAPVTS().state.getChildWithProperty("name", name)["hpfFreq"]);
+  };
+  CHECK_THAT(hpfOf("clickNoise"), WithinAbs(4000.0f, 1.0f));
+  CHECK_THAT(hpfOf("clickSample"), WithinAbs(200.0f, 1.0f));
+}
