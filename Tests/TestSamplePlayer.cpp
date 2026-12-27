@@ -18,6 +18,12 @@ static std::unique_ptr<SamplePlayer> makePrepared() {
   return sp;
 }
 
+/// 一時ファイルの場所。テストを並列に動かしてもぶつからないよう、毎回別の名前にする
+static juce::File uniqueWavFile() {
+  return juce::File::getSpecialLocation(juce::File::tempDirectory)
+      .getChildFile("boombaby_test_" + juce::Uuid().toString() + ".wav");
+}
+
 /// テスト用 WAV ファイルを一時ディレクトリに書き出すヘルパー。
 /// numSamples サンプル・1ch のサイン波（440Hz）を生成。
 static juce::File writeTestWav(int numSamples, double sr = kSampleRate) {
@@ -28,8 +34,7 @@ static juce::File writeTestWav(int numSamples, double sr = kSampleRate) {
         static_cast<float>(std::sin(2.0 * juce::MathConstants<double>::pi *
                                     440.0 * static_cast<double>(i) / sr)));
 
-  auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory);
-  auto file = dir.getChildFile("boombaby_test_sample.wav");
+  auto file = uniqueWavFile();
 
   // WAV 16bit で書き出し
   juce::WavAudioFormat wav;
@@ -52,8 +57,7 @@ static juce::File writeStereoTestWav(int numSamples, double sr = kSampleRate) {
     buf.setSample(1, i, -t); // R: ramp 0→-1
   }
 
-  auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory);
-  auto file = dir.getChildFile("boombaby_test_stereo.wav");
+  auto file = uniqueWavFile();
 
   juce::WavAudioFormat wav;
   std::unique_ptr<juce::OutputStream> stream(std::make_unique<juce::FileOutputStream>(file));
