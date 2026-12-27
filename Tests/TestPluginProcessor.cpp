@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include "ConstantWav.h"
 #include "ParamIDs.h"
 #include "PluginProcessor.h"
 
@@ -555,6 +556,76 @@ float ampAt(const EnvelopeLutManager &lut, float timeMs) {
                                         timeMs);
 }
 } // namespace
+
+// セッションを開いたとき、エディタを開かなくてもサンプルが鳴る
+TEST_CASE("setStateInformation - reloads the samples without an editor",
+          "[PluginProcessor]") {
+  const ConstantWav directWav(4096, 0.5f, kSR);
+  const ConstantWav clickWav(4096, 0.25f, kSR);
+  BoomBabyAudioProcessor p;
+  prepare(p);
+  REQUIRE_FALSE(p.directEngine().sampler().isLoaded());
+  REQUIRE_FALSE(p.clickEngine().sampler().isLoaded());
+
+  auto state = p.getAPVTS().copyState();
+  setStateParam(state, ParamIDs::directMode, 1.0f);
+  setStateParam(state, ParamIDs::directMute, 0.0f);
+  setStateParam(state, ParamIDs::directGain, 0.0f);
+  setStateParam(state, ParamIDs::clickMode, 1.0f);
+  setStateParam(state, ParamIDs::clickMute, 1.0f);
+  setStateParam(state, ParamIDs::subMute, 1.0f);
+  state.setProperty("directSamplePath", directWav.file().getFullPathName(),
+                    nullptr);
+  state.setProperty("clickSamplePath", clickWav.file().getFullPathName(),
+                    nullptr);
+  restoreState(p, state);
+  CHECK(p.directEngine().sampler().isLoaded());
+  CHECK(p.clickEngine().sampler().isLoaded());
+
+  juce::AudioBuffer<float> buffer(2, kBlock);
+  buffer.clear();
+  juce::MidiBuffer midi;
+  midi.addEvent(juce::MidiMessage::noteOn(1, 36, 1.0f), 0);
+  p.processBlock(buffer, midi);
+  CHECK_THAT(buffer.getSample(0, kBlock - 1), WithinAbs(0.5f, 0.001f));
+  CHECK_THAT(buffer.getSample(1, kBlock - 1), WithinAbs(0.5f, 0.001f));
+
+  // サンプルなしの設定を読み込むと、前のサンプルは残らない
+  state.setProperty("directSamplePath", "", nullptr);
+  state.setProperty("clickSamplePath", "", nullptr);
+  restoreState(p, state);
+  CHECK_FALSE(p.directEngine().sampler().isLoaded());
+  CHECK_FALSE(p.clickEngine().sampler().isLoaded());
+}
+
+// モノラルのトラックでも、入力でトリガーして入力の音が出る
+TEST_CASE("processBlock - passthrough works with a mono input",
+          "[PluginProcessor]") {
+  BoomBabyAudioProcessor p;
+  juce::AudioProcessor::BusesLayout mono;
+  mono.inputBuses.add(juce::AudioChannelSet::mono());
+  mono.outputBuses.add(juce::AudioChannelSet::mono());
+  REQUIRE(p.setBusesLayout(mono));
+
+  auto state = p.getAPVTS().copyState();
+  setStateParam(state, ParamIDs::directMode, 0.0f);
+  setStateParam(state, ParamIDs::directMute, 0.0f);
+  setStateParam(state, ParamIDs::directGain, 0.0f);
+  setStateParam(state, ParamIDs::clickMute, 1.0f);
+  setStateParam(state, ParamIDs::subMute, 1.0f);
+  restoreState(p, state);
+  prepare(p);
+
+  juce::MidiBuffer midi;
+  juce::AudioBuffer<float> buffer(1, kBlock);
+  buffer.clear();
+  p.processBlock(buffer, midi);
+  CHECK(maxAbsOfBuffer(buffer) == 0.0f);
+
+  juce::FloatVectorOperations::fill(buffer.getWritePointer(0), 0.5f, kBlock);
+  p.processBlock(buffer, midi);
+  CHECK_THAT(buffer.getSample(0, kBlock - 1), WithinAbs(0.5f, 0.001f));
+}
 
 TEST_CASE("Editor: restored state fades out at its own decay",
           "[PluginEditor]") {
