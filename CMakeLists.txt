@@ -8,7 +8,7 @@ if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
         CACHE STRING "Oldest macOS version the binaries run on." FORCE)
 endif()
 
-project(BoomBaby VERSION 0.9.0)
+project(BoomBaby VERSION 0.9.1)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -182,7 +182,7 @@ target_compile_definitions(BoomBabyTests PRIVATE
     JUCE_USE_CURL=0
     JUCE_WEB_BROWSER=0
     JucePlugin_Name="BoomBaby"
-    JucePlugin_VersionString="0.9.0"
+    JucePlugin_VersionString="0.9.1"
 )
 target_include_directories(BoomBabyTests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source
