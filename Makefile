@@ -1,4 +1,23 @@
-.PHONY: build run launch install clean cmake check lint tidy tidy-fix test help
+.PHONY: build run launch install clean cmake check lint tidy tidy-fix test coverage help
+
+XCODEBUILD := xcodebuild -project BoomBaby.xcodeproj -configuration Debug
+
+# build/ で $(1) を実行し、エラーと警告の行だけを表示する。
+# 失敗したら 0 以外で終わる（エラーの行がなければ、ログの最後を表示する）。
+# 成功したら $(2) を続ける。$$issues に、表示したエラーと警告が入っている
+define run_build
+	@log=$$(mktemp -t boombaby); \
+	(cd build && $(1)) > "$$log" 2>&1; status=$$?; \
+	issues=$$(grep -E "(error|warning):" "$$log" | grep -v "Run script build phase" | awk '!seen[$$0]++'); \
+	[ -z "$$issues" ] || printf '%s\n' "$$issues"; \
+	if [ $$status -ne 0 ]; then \
+	  printf '%s\n' "$$issues" | grep -q "error:" || tail -40 "$$log"; \
+	  echo "✗ 失敗しました（ログ: $$log）"; \
+	  exit 1; \
+	fi; \
+	rm -f "$$log"; \
+	$(2)
+endef
 
 help:
 	@echo "使用可能なコマンド:"
@@ -7,8 +26,8 @@ help:
 	@echo "  make launch    - ビルド済みアプリを起動（ビルドなし）"
 	@echo "  make install   - ビルドしてVST3/AUをインストール"
 	@echo "  make cmake     - CMakeプロジェクトを再生成"
-	@echo "  make check     - コンパイルをチェック（エラーのみ表示）"
-	@echo "  make lint      - コンパイラ警告をチェック"
+	@echo "  make check     - ビルドして、エラーと警告を表示"
+	@echo "  make lint      - 全ソースをコンパイルし直し、警告があれば失敗"
 	@echo "  make test      - ユニットテストをビルド＆実行"
 	@echo "  make coverage  - HTMLカバレッジレポートを生成してブラウザで開く"
 	@echo "  make tidy      - （非推奨: JUCE では動作不安定）"
@@ -37,14 +56,13 @@ clean:
 	rm -rf build/* build-clangd/*
 
 check:
-	cd build && cmake .. -G Xcode 2>/dev/null && xcodebuild -project BoomBaby.xcodeproj -scheme "BoomBaby_All" -configuration Debug build 2>&1 | grep -E "(error|warning):" || echo "✓ ビルドエラー・ワーニングなし"
+	$(call run_build,cmake .. -G Xcode && $(XCODEBUILD) -scheme BoomBaby_All build,[ -n "$$issues" ] || echo "✓ ビルドエラー・ワーニングなし")
 
+# 変更のないファイルの警告も出るよう、自分たちのソースは毎回コンパイルし直す
 lint:
 	@echo "基本的なコード検査（コンパイラ警告）..."
-	@cd build && xcodebuild -project BoomBaby.xcodeproj -scheme "BoomBaby_All" -configuration Debug build 2>&1 | \
-		grep -E "(warning|error):" | \
-		grep -v "Run script build phase" | \
-		head -50 || echo "✓ 警告・エラーなし"
+	@find Source -name '*.cpp' -exec touch {} +
+	$(call run_build,$(XCODEBUILD) -scheme BoomBaby_All build,[ -z "$$issues" ] || { echo "✗ 警告があります"; exit 1; }; echo "✓ 警告・エラーなし")
 
 tidy:
 	@echo "注意: clang-tidy は JUCE プロジェクトでは正常に動作しない可能性があります。"
@@ -58,8 +76,8 @@ tidy-fix:
 	@echo "手動でコードを修正してください。"
 
 test:
-	cd build && xcodebuild -scheme "BoomBabyTests" -configuration Debug build 2>&1 | grep -E "(error:|Build succeeded|FAILED)" || true
-	@cd build && LLVM_PROFILE_FILE=cov_%p.profraw ctest -C Debug --output-on-failure
+	$(call run_build,$(XCODEBUILD) -scheme BoomBabyTests build,echo "✓ テストのビルド完了")
+	@cd build && rm -f cov_*.profraw && LLVM_PROFILE_FILE=cov_%p.profraw ctest -C Debug --output-on-failure
 	@echo ""
 	@echo "── Coverage Report ──────────────────────────────────"
 	@cd build && xcrun llvm-profdata merge -sparse cov_*.profraw -o cov.profdata 2>/dev/null && \
@@ -70,8 +88,8 @@ test:
 
 coverage:
 	@echo "テストを実行してカバレッジデータを収集中..."
-	@cd build && xcodebuild -scheme "BoomBabyTests" -configuration Debug build 2>&1 | grep -E "(error:|Build succeeded|FAILED)" || true
-	@cd build && LLVM_PROFILE_FILE=cov_%p.profraw ctest -C Debug -Q
+	$(call run_build,$(XCODEBUILD) -scheme BoomBabyTests build,echo "✓ テストのビルド完了")
+	@cd build && rm -f cov_*.profraw && LLVM_PROFILE_FILE=cov_%p.profraw ctest -C Debug -Q
 	@echo "HTMLレポートを生成中..."
 	@cd build && xcrun llvm-profdata merge -sparse cov_*.profraw -o cov.profdata 2>/dev/null && \
 	  xcrun llvm-cov show ./BoomBabyTests_artefacts/Debug/BoomBabyTests \
