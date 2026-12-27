@@ -89,7 +89,7 @@ inline constexpr const char *directLpfSlope = "LPF slope: 12 / 24 / 48 dB/oct";
 inline constexpr const char *directThreshold =
     "Transient detect threshold (-60-0 dB)";
 inline constexpr const char *directHold =
-    "Transient gate hold time (20-500 ms)\n"
+    "Transient gate hold time (50-500 ms)\n"
     "Set it long enough to avoid double-triggering.\n"
     "For fast kick rolls, use sample mode with MIDI trigger instead.";
 inline constexpr const char *directSampleLoad =

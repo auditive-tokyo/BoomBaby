@@ -160,7 +160,7 @@ BoomBabyAudioProcessor::createParameterLayout() {
                                           "Direct Thresh",
                                           NRange(-60.0f, 0.0f, 0.1f), -24.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::directHold, "Direct Hold",
-                                          NRange(20.0f, 500.0f, 1.0f), 50.0f));
+                                          NRange(50.0f, 500.0f, 1.0f), 50.0f));
   layout.add(std::make_unique<FloatParam>(ParamIDs::directGain, "Direct Gain",
                                           NRange(-60.0f, 12.0f, 0.01f), 0.0f));
   layout.add(

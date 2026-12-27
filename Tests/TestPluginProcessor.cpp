@@ -366,6 +366,25 @@ TEST_CASE("setStateInformation - round trip with modified parameter",
   CHECK(p2.nonParamStateVersion() == vBefore + 1);
 }
 
+TEST_CASE("setStateInformation - hold below the minimum becomes 50 ms",
+          "[PluginProcessor]") {
+  BoomBabyAudioProcessor p;
+  prepare(p);
+
+  // Hold の最小値が 20ms だった頃に保存した設定
+  auto state = p.getAPVTS().copyState();
+  auto hold = state.getChildWithProperty("id", ParamIDs::directHold);
+  REQUIRE(hold.isValid());
+  hold.setProperty("value", 20.0f, nullptr);
+  juce::MemoryBlock data;
+  juce::AudioProcessor::copyXmlToBinary(*state.createXml(), data);
+
+  p.setStateInformation(data.getData(), static_cast<int>(data.getSize()));
+
+  CHECK_THAT(p.getAPVTS().getRawParameterValue(ParamIDs::directHold)->load(),
+             WithinAbs(50.0f, 0.01f));
+}
+
 // ─────────────────────────────────────────────────────────────────
 // 新しく挿したときの音
 // ─────────────────────────────────────────────────────────────────

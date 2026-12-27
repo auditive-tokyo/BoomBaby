@@ -335,7 +335,7 @@ void BoomBabyAudioProcessorEditor::setupDirectParams() {
   directUI.hold.slider.setSliderStyle(juce::Slider::LinearHorizontal);
   directUI.hold.slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48,
                                        18);
-  directUI.hold.slider.setRange(20.0, 500.0, 1.0);
+  directUI.hold.slider.setRange(50.0, 500.0, 1.0);
   directUI.hold.slider.setDoubleClickReturnValue(true, 50.0);
   directUI.hold.slider.setValue(50.0, juce::dontSendNotification);
   directUI.hold.slider.textFromValueFunction = [](double v) {
