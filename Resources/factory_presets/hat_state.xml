@@ -6,7 +6,7 @@
   <PARAM id="click_bpf1_slope" value="0.0"/>
   <PARAM id="click_clip_type" value="0.0"/>
   <PARAM id="click_drive" value="0.0"/>
-  <PARAM id="click_gain" value="-2.000001192092896"/>
+  <PARAM id="click_gain" value="-4.000001430511475"/>
   <PARAM id="click_hpf_freq" value="1440.0"/>
   <PARAM id="click_hpf_q" value="9.0"/>
   <PARAM id="click_hpf_slope" value="1.0"/>
@@ -53,7 +53,7 @@
   <PARAM id="sub_tone4" value="25.0"/>
   <PARAM id="sub_wave_shape" value="0.0"/>
   <PARAM id="click_sample_start"/>
-  <PARAM id="direct_start"/>
+  <PARAM id="direct_start" value="0.0"/>
   <PARAM id="sub_phase"/>
   <ENVELOPE name="amp" defaultValue="1.0">
     <POINT timeMs="0.0" value="1.0" curve="0.0"/>

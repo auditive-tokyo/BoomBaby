@@ -220,17 +220,21 @@ void PresetManager::expandFactoryPresets() const {
     int directSize = 0;
   };
 
-  const std::array<FactoryEntry, 4> entries = {{
-      {"deep",         BinaryData::deep_state_xml,
-       BinaryData::deep_state_xmlSize,
-       nullptr, 0,
-       BinaryData::deep_direct_wav, BinaryData::deep_direct_wavSize},
-      {"hat",          BinaryData::hat_state_xml,
-       BinaryData::hat_state_xmlSize},
-      {"junglist",     BinaryData::junglist_state_xml,
-       BinaryData::junglist_state_xmlSize,
-       nullptr, 0,
+  const std::array<FactoryEntry, 7> entries = {{
+      {"dark heavy", BinaryData::dark_heavy_state_xml,
+       BinaryData::dark_heavy_state_xmlSize, nullptr, 0,
+       BinaryData::dark_heavy_direct_wav,
+       BinaryData::dark_heavy_direct_wavSize},
+      {"deep air", BinaryData::deep_air_state_xml,
+       BinaryData::deep_air_state_xmlSize, nullptr, 0,
+       BinaryData::deep_air_direct_wav, BinaryData::deep_air_direct_wavSize},
+      {"hat", BinaryData::hat_state_xml, BinaryData::hat_state_xmlSize},
+      {"junglist", BinaryData::junglist_state_xml,
+       BinaryData::junglist_state_xmlSize, nullptr, 0,
        BinaryData::junglist_direct_wav, BinaryData::junglist_direct_wavSize},
+      {"wavy", BinaryData::wavy_state_xml, BinaryData::wavy_state_xmlSize},
+      {"wavy dist", BinaryData::wavy_dist_state_xml,
+       BinaryData::wavy_dist_state_xmlSize},
       {"sub osc only", BinaryData::sub_osc_only_state_xml,
        BinaryData::sub_osc_only_state_xmlSize},
   }};

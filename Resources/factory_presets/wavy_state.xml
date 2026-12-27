@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<BoomBabyState directSamplePath="" clickSamplePath="" presetName="wavy">
+  <PARAM id="click_bpf1_freq" value="5000.0"/>
+  <PARAM id="click_bpf1_q" value="0.7099999785423279"/>
+  <PARAM id="click_bpf1_slope" value="0.0"/>
+  <PARAM id="click_clip_type" value="0.0"/>
+  <PARAM id="click_drive" value="0.0"/>
+  <PARAM id="click_gain" value="-6.000001430511475"/>
+  <PARAM id="click_hpf_freq" value="1440.0"/>
+  <PARAM id="click_hpf_q" value="2.799999952316284"/>
+  <PARAM id="click_hpf_slope" value="0.0"/>
+  <PARAM id="click_lpf_freq" value="8100.0"/>
+  <PARAM id="click_lpf_q" value="2.399999856948853"/>
+  <PARAM id="click_lpf_slope" value="0.0"/>
+  <PARAM id="click_mode" value="0.0"/>
+  <PARAM id="click_mute" value="0.0"/>
+  <PARAM id="click_noise_decay" value="100.0"/>
+  <PARAM id="click_sample_amp" value="100.0"/>
+  <PARAM id="click_sample_decay" value="300.0"/>
+  <PARAM id="click_sample_pitch" value="0.0"/>
+  <PARAM id="click_solo" value="0.0"/>
+  <PARAM id="direct_amp" value="100.0"/>
+  <PARAM id="direct_clip_type" value="0.0"/>
+  <PARAM id="direct_decay" value="300.0"/>
+  <PARAM id="direct_drive" value="0.0"/>
+  <PARAM id="direct_gain" value="-1.341104507446289e-6"/>
+  <PARAM id="direct_hold" value="50.0"/>
+  <PARAM id="direct_hpf_freq" value="20.0"/>
+  <PARAM id="direct_hpf_q" value="0.7099999785423279"/>
+  <PARAM id="direct_hpf_slope" value="0.0"/>
+  <PARAM id="direct_lpf_freq" value="20000.0"/>
+  <PARAM id="direct_lpf_q" value="0.7099999785423279"/>
+  <PARAM id="direct_lpf_slope" value="0.0"/>
+  <PARAM id="direct_mode" value="0.0"/>
+  <PARAM id="direct_mute" value="1.0"/>
+  <PARAM id="direct_pitch" value="0.0"/>
+  <PARAM id="direct_solo" value="0.0"/>
+  <PARAM id="direct_threshold" value="-23.99999809265137"/>
+  <PARAM id="master_gain" value="-1.341104507446289e-6"/>
+  <PARAM id="sub_amp" value="100.0"/>
+  <PARAM id="sub_freq" value="11300.0"/>
+  <PARAM id="sub_gain" value="-4.000001430511475"/>
+  <PARAM id="sub_length" value="500.0"/>
+  <PARAM id="sub_mix" value="50.0"/>
+  <PARAM id="sub_mute" value="0.0"/>
+  <PARAM id="sub_sat_clip_type" value="0.0"/>
+  <PARAM id="sub_sat_drive" value="0.0"/>
+  <PARAM id="sub_solo" value="0.0"/>
+  <PARAM id="sub_tone1" value="60.0"/>
+  <PARAM id="sub_tone2" value="45.0"/>
+  <PARAM id="sub_tone3" value="40.0"/>
+  <PARAM id="sub_tone4" value="50.0"/>
+  <PARAM id="sub_wave_shape" value="1.0"/>
+  <PARAM id="click_sample_start"/>
+  <PARAM id="direct_start"/>
+  <PARAM id="sub_phase"/>
+  <ENVELOPE name="amp" defaultValue="1.0">
+    <POINT timeMs="3.200000047683716" value="1.0" curve="0.0"/>
+  </ENVELOPE>
+  <ENVELOPE name="freq" defaultValue="11300.0">
+    <POINT timeMs="0.0" value="11300.0" curve="0.0"/>
+    <POINT timeMs="0.300000011920929" value="1430.0" curve="0.0"/>
+    <POINT timeMs="0.5" value="1880.0" curve="0.0"/>
+    <POINT timeMs="1.899999976158142" value="761.4000244140625" curve="0.0"/>
+    <POINT timeMs="3.789999961853027" value="405.7999877929688" curve="0.0"/>
+    <POINT timeMs="11.04243564605713" value="249.5650482177734" curve="0.0"/>
+    <POINT timeMs="35.29999923706055" value="60.0" curve="0.0"/>
+    <POINT timeMs="71.90000152587891" value="50.0" curve="0.0"/>
+    <POINT timeMs="221.0" value="41.4900016784668" curve="0.0"/>
+    <POINT timeMs="242.0" value="27.92000007629395" curve="0.0"/>
+  </ENVELOPE>
+  <ENVELOPE name="dist" defaultValue="0.0">
+    <POINT timeMs="0.553505539894104" value="0.0" curve="0.0"/>
+    <POINT timeMs="100.0" value="0.0" curve="0.0"/>
+    <POINT timeMs="150.0" value="1.0" curve="0.0"/>
+  </ENVELOPE>
+  <ENVELOPE name="mix" defaultValue="0.5">
+    <POINT timeMs="0.0" value="0.5" curve="0.0"/>
+  </ENVELOPE>
+  <ENVELOPE name="clickAmp" defaultValue="1.0">
+    <POINT timeMs="0.0" value="1.0" curve="0.0"/>
+  </ENVELOPE>
+  <ENVELOPE name="directAmp" defaultValue="1.0">
+    <POINT timeMs="0.0" value="1.0" curve="0.0"/>
+  </ENVELOPE>
+  <CLICK_MODE_STATE name="clickNoise" hpfFreq="1440.0" hpfQ="2.8" hpfSlope="12" lpfFreq="8100.0"
+                    lpfQ="2.4" lpfSlope="12" drive="0.0" clipType="0"/>
+  <CLICK_MODE_STATE name="clickSample" hpfFreq="20.0" hpfQ="0.71" hpfSlope="12" lpfFreq="20000.0"
+                    lpfQ="0.71" lpfSlope="12" drive="0.0" clipType="0"/>
+</BoomBabyState>
