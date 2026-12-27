@@ -100,7 +100,7 @@ I built BoomBaby for one specific use case. I was a longtime fan of Sasquatch V1
 
 Kick Ninja (Him DSP) came up as an alternative — and honestly, it's a fantastic plugin. I especially love its envelopes; that's what gives it the freedom to shape really expressive sub movement. The only catch: it's a VST Instrument, not a VST Effect. As someone who frequently works with pre-bounced kicks in collabs and mixing sessions, routing through MIDI just to process an audio file was too much friction.
 
-Rather than compromising, I built the first version mostly by ear. I listened to what I liked about both, worked out how it should behave, and kept only the features that mattered for my workflow.
+Rather than compromising, I built my own. I worked out the sound engine mostly by ear, listening to how each feature should behave, and kept only the ones that mattered for my workflow.
 
 If you need something more versatile, both are excellent commercial options. BoomBaby is intentionally focused — but it covers almost everything I need, and I hope it does the same for you.
 
