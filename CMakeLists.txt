@@ -1,5 +1,13 @@
 cmake_minimum_required(VERSION 3.22)
 
+# 指定しないと、ビルドした環境の macOS がそのまま最低バージョンになり、
+# それより古い macOS で開けなくなる。project() より前に書く
+set(BOOMBABY_MACOS_MIN_VERSION "11.0")
+if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "${BOOMBABY_MACOS_MIN_VERSION}"
+        CACHE STRING "Oldest macOS version the binaries run on." FORCE)
+endif()
+
 project(BoomBaby VERSION 0.9.0)
 
 set(CMAKE_CXX_STANDARD 23)

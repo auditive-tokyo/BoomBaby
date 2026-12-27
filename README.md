@@ -28,7 +28,7 @@ You can insert it directly on an audio track, or load samples and trigger kicks 
 | AUv2   | macOS, Apple Silicon |
 | VST3   | macOS, Apple Silicon |
 
-macOS on Apple Silicon only. Intel Macs and Windows/Linux are not supported at this time.
+macOS 11 or later on Apple Silicon only (tested on macOS 15; version 0.9.0 requires macOS 15). Intel Macs and Windows/Linux are not supported at this time.
 
 For DAW-specific test results and full compatibility details, see [Compatibility Page](docs/compatibility.md).
 
