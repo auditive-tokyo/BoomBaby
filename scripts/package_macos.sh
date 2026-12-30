@@ -1,7 +1,7 @@
 #!/bin/bash
 # VST3 と AU に署名して 1 つの .pkg にまとめ、Apple の公証を受ける。
 #
-#   scripts/package_macos.sh <BoomBaby.vst3> <BoomBaby.component> <バージョン> <出力する .pkg>
+#   scripts/package_macos.sh <BoomBaby.vst3> <BoomBaby.component> <バージョン（例: 0.9.2-beta）> <出力する .pkg>
 #
 # 必要な環境変数（公証用の API キー）:
 #   NOTARY_KEY_PATH   .p8 ファイルの場所
@@ -18,7 +18,9 @@ fail() { echo "::error::$*" >&2; exit 1; }
 VST3=$1 AU=$2 VERSION=$3 OUTPUT=$4
 [[ -d "$VST3" ]] || fail "VST3 bundle not found: $VST3"
 [[ -d "$AU" ]] || fail "AU bundle not found: $AU"
-[[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)+$ ]] || fail "invalid version: $VERSION"
+[[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)+(-[a-z0-9.]+)?$ ]] || fail "invalid version: $VERSION"
+# プラグインとパッケージ自体のバージョンは数字だけ（0.9.2-beta なら 0.9.2）
+NUMBER=${VERSION%%-*}
 : "${NOTARY_KEY_PATH:?}" "${NOTARY_KEY_ID:?}" "${NOTARY_ISSUER_ID:?}"
 NOTARY_AUTH=(--key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
 
@@ -41,7 +43,7 @@ MIN_OS=""
 for BUNDLE in "$VST3" "$AU"; do
   BINARY="$BUNDLE/Contents/MacOS/$(read_plist "$BUNDLE" CFBundleExecutable)"
   BUILT_VERSION=$(read_plist "$BUNDLE" CFBundleShortVersionString)
-  [[ "$BUILT_VERSION" == "$VERSION" ]] || fail "$(basename "$BUNDLE") is version $BUILT_VERSION, expected $VERSION"
+  [[ "$BUILT_VERSION" == "$NUMBER" ]] || fail "$(basename "$BUNDLE") is version $BUILT_VERSION, expected $NUMBER"
   A=$(lipo -archs "$BINARY" | tr ' ' '\n' | sort | paste -sd, -)
   M=$(vtool -show-build "$BINARY" | awk '$1 == "minos" { print $2 }' | sort -V | tail -1)
   [[ -n "$A" && -n "$M" ]] || fail "cannot read architecture or minimum macOS of $(basename "$BUNDLE")"
@@ -62,7 +64,7 @@ make_component() {
   pkgbuild --analyze --root "$root" "$WORK/$2.plist" >/dev/null
   plutil -replace 0.BundleIsRelocatable -bool NO "$WORK/$2.plist"
   pkgbuild --root "$root" --component-plist "$WORK/$2.plist" \
-    --identifier "com.auditive.boombaby.pkg.$2" --version "$VERSION" \
+    --identifier "com.auditive.boombaby.pkg.$2" --version "$NUMBER" \
     --install-location "$3" "$WORK/$2.pkg" >/dev/null
 }
 make_component "$VST3" vst3 /Library/Audio/Plug-Ins/VST3
@@ -83,8 +85,8 @@ cat > "$WORK/distribution.xml" <<XML
     </choices-outline>
     <choice id="vst3" title="VST3"><pkg-ref id="com.auditive.boombaby.pkg.vst3"/></choice>
     <choice id="au" title="Audio Unit"><pkg-ref id="com.auditive.boombaby.pkg.au"/></choice>
-    <pkg-ref id="com.auditive.boombaby.pkg.vst3" version="$VERSION">vst3.pkg</pkg-ref>
-    <pkg-ref id="com.auditive.boombaby.pkg.au" version="$VERSION">au.pkg</pkg-ref>
+    <pkg-ref id="com.auditive.boombaby.pkg.vst3" version="$NUMBER">vst3.pkg</pkg-ref>
+    <pkg-ref id="com.auditive.boombaby.pkg.au" version="$NUMBER">au.pkg</pkg-ref>
 </installer-gui-script>
 XML
 
