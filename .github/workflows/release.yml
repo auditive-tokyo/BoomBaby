@@ -10,34 +10,31 @@ jobs:
   release:
     name: Build and publish macOS plugins
     runs-on: macos-latest
+    # 署名用の証明書と公証用のキーは、この環境のシークレットに置く（release ブランチからだけ読める）
+    environment: release
     permissions:
-      contents: write
+      contents: write # タグを付ける
+      id-token: write # OIDC で AWS のロールを引き受ける
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           fetch-depth: 0
 
-      - name: Extract version from CMakeLists.txt
+      - name: Read version from CMakeLists.txt
         id: version
         run: |
-          VERSION=$(grep -m1 'project(BoomBaby VERSION' CMakeLists.txt \
-            | sed 's/.*VERSION \([0-9.]*\).*/\1/')
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION"    >> "$GITHUB_OUTPUT"
-
-      - name: Get merged PR body
-        id: changelog
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          BODY=$(gh pr list --base release --state merged --limit 1 --json body --jq '.[0].body // empty')
-          if [ -z "$BODY" ]; then
-            BODY="- Initial release"
+          set -euo pipefail
+          NUMBER=$(sed -n 's/^project(BoomBaby VERSION \([0-9.]*\)).*/\1/p' CMakeLists.txt)
+          SUFFIX=$(sed -n 's/^set(BOOMBABY_VERSION_SUFFIX "\(.*\)").*/\1/p' CMakeLists.txt)
+          [[ -n "$NUMBER" ]] || { echo "::error::version not found in CMakeLists.txt"; exit 1; }
+          VERSION="$NUMBER$SUFFIX"
+          # タグは最後に付ける。もうあれば公開済みなので、上書きする前に止まる
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::v$VERSION is already released. Raise the version in CMakeLists.txt"
+            exit 1
           fi
-          echo "changelog<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$BODY"          >> "$GITHUB_OUTPUT"
-          echo "EOF"            >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Clone JUCE
         run: git clone --depth 1 --branch 8.0.12 https://github.com/juce-framework/JUCE.git /tmp/JUCE
@@ -68,18 +65,17 @@ jobs:
           --config Release
           -- -j$(sysctl -n hw.ncpu)
 
-      - name: Package artifacts
+      # ランナーの macOS が新しくなっても、古い macOS で開けるものだけを配布する
+      - name: Check minimum macOS version
+        id: bundles
         run: |
           set -euo pipefail
-          VERSION="${{ steps.version.outputs.version }}"
-
           VST3=$(find build-release -name "BoomBaby.vst3" -type d | head -1)
           AU=$(find build-release   -name "BoomBaby.component" -type d | head -1)
 
           [[ -d "$VST3" ]] || { echo "::error::VST3 bundle not found"; exit 1; }
           [[ -d "$AU"   ]] || { echo "::error::AU bundle not found";   exit 1; }
 
-          # ランナーの macOS が新しくなっても、古い macOS で開けるものだけを配布する
           MIN_VERSION=$(sed -n 's/^set(BOOMBABY_MACOS_MIN_VERSION "\([0-9.]*\)").*/\1/p' CMakeLists.txt)
           [[ -n "$MIN_VERSION" ]] || { echo "::error::BOOMBABY_MACOS_MIN_VERSION not found"; exit 1; }
           for BUNDLE in "$VST3" "$AU"; do
@@ -89,62 +85,72 @@ jobs:
               exit 1
             }
           done
+          echo "vst3=$VST3" >> "$GITHUB_OUTPUT"
+          echo "au=$AU"     >> "$GITHUB_OUTPUT"
 
-          (cd "$(dirname "$VST3")"  && zip -r "$GITHUB_WORKSPACE/BoomBaby-${VERSION}-VST3-macOS.zip" "BoomBaby.vst3")
-          (cd "$(dirname "$AU")"    && zip -r "$GITHUB_WORKSPACE/BoomBaby-${VERSION}-AU-macOS.zip"   "BoomBaby.component")
+      - name: Import signing certificates
+        env:
+          APPLICATION_P12: ${{ secrets.DEVELOPER_ID_APPLICATION_P12 }}
+          INSTALLER_P12: ${{ secrets.DEVELOPER_ID_INSTALLER_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # v2
+          # 証明書の発行元（Developer ID G2）。ランナーに入っていないと署名できない
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/g2.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          echo "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  $RUNNER_TEMP/g2.cer" | shasum -a 256 -c -
+          security import "$RUNNER_TEMP/g2.cer" -k "$KEYCHAIN"
+
+          for NAME in APPLICATION INSTALLER; do
+            VAR="${NAME}_P12"
+            base64 -D <<<"${!VAR}" > "$RUNNER_TEMP/$NAME.p12"
+            security import "$RUNNER_TEMP/$NAME.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" \
+              -T /usr/bin/codesign -T /usr/bin/productbuild
+            rm -f "$RUNNER_TEMP/$NAME.p12"
+          done
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+      - name: Sign, package and notarize
+        env:
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"
+          printf '%s\n' "$NOTARY_KEY_P8" > "$NOTARY_KEY_PATH"
+          scripts/package_macos.sh "${{ steps.bundles.outputs.vst3 }}" "${{ steps.bundles.outputs.au }}" \
+            "$VERSION" "BoomBaby-${VERSION}-macOS.pkg"
+
+      - name: Remove signing keys
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP"/*.p12
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+
+      # 長期のアクセスキーは使わず、OIDC で一時的な権限を受け取る（boombaby/ に置くことしかできない）
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@ececac1a45f3b08a01d2dd070d28d111c5fe6722 # v4
         with:
-          tag_name: v${{ steps.version.outputs.version }}
-          target_commitish: ${{ github.sha }}
-          name: BoomBaby v${{ steps.version.outputs.version }}
-          prerelease: false
-          files: |
-            BoomBaby-${{ steps.version.outputs.version }}-VST3-macOS.zip
-            BoomBaby-${{ steps.version.outputs.version }}-AU-macOS.zip
-          body: |
-            ### About the plugin
+          role-to-assume: ${{ secrets.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ap-northeast-1
 
-            BoomBaby is a free, open-source VST3/AU kick enhancement and synthesis plugin.
-            For full details, see the [README](https://github.com/auditive-tokyo/BoomBaby#readme).
+      - name: Upload to S3
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: scripts/upload_release.sh "BoomBaby-${VERSION}-macOS.pkg" "$VERSION" auditive-dsp-downloads
 
-            ### Download
-
-            Scroll to the **Assets** section at the bottom of this page and download the zip for your format:
-
-            - `BoomBaby-${{ steps.version.outputs.version }}-VST3-macOS.zip` — VST3
-            - `BoomBaby-${{ steps.version.outputs.version }}-AU-macOS.zip` — AUv2
-
-            > **macOS Gatekeeper Notice**
-            > This build is not notarized. Follow the steps below to load it in your DAW.
-
-            ### Installation
-
-            **VST3** — `BoomBaby-${{ steps.version.outputs.version }}-VST3-macOS.zip`
-            1. Close your DAW
-            2. Unzip the archive
-            3. Move `BoomBaby.vst3` to `/Library/Audio/Plug-Ins/VST3/`
-            4. Open Terminal and run the following commands:
-               ```
-               xattr -rd com.apple.quarantine /Library/Audio/Plug-Ins/VST3/BoomBaby.vst3
-               sudo codesign --force --deep --sign - /Library/Audio/Plug-Ins/VST3/BoomBaby.vst3
-               ```
-               *(The second command will ask for your login password)*
-            5. Open your DAW
-
-            **AU (Audio Unit)** — `BoomBaby-${{ steps.version.outputs.version }}-AU-macOS.zip`
-            1. Close your DAW
-            2. Unzip the archive
-            3. Move `BoomBaby.component` to `/Library/Audio/Plug-Ins/Components/`
-            4. Open Terminal and run the following commands:
-               ```
-               xattr -rd com.apple.quarantine /Library/Audio/Plug-Ins/Components/BoomBaby.component
-               sudo codesign --force --deep --sign - /Library/Audio/Plug-Ins/Components/BoomBaby.component
-               ```
-               *(The second command will ask for your login password)*
-            5. Open your DAW
-
-            ### What's changed?
-
-            ${{ steps.changelog.outputs.changelog }}
+      - name: Tag the released commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA" --silent
