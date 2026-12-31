@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.3-beta (2026-12-31)
 
 - **Factory preset levels:** dark heavy, deep air, hat, wavy and sub osc only are slightly quieter, so the presets sound closer in volume and no longer peak well above 0 dB. Projects you have already saved do not change.
 
