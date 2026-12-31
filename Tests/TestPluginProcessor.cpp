@@ -404,6 +404,9 @@ TEST_CASE("startup - loads the built-in preset", "[PluginProcessor]") {
   const auto &freq = p.subEngine().freqLut().getActiveLut();
   CHECK_THAT(freq.front(), WithinAbs(11300.0f, 1.0f));
   CHECK_THAT(freq.back(), WithinAbs(27.92f, 0.1f));
+  // 音量が残ったまま Length で切れると、最後に小さく跳ね返って聞こえる
+  CHECK_THAT(p.subEngine().envLut().getActiveLut().back(),
+             WithinAbs(0.0f, 0.0001f));
 }
 
 // 保存済みのセッションでは、起動時の音が残らないこと

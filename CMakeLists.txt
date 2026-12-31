@@ -8,7 +8,7 @@ if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
         CACHE STRING "Oldest macOS version the binaries run on." FORCE)
 endif()
 
-project(BoomBaby VERSION 0.9.3)
+project(BoomBaby VERSION 0.9.4)
 
 # 配布するファイルの名前とタグに付ける（例: 0.9.2-beta）。正式版では空にする。
 # プラグイン自体のバージョンには数字しか使えないので、上の VERSION には書けない
