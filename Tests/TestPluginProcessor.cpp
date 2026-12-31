@@ -85,11 +85,12 @@ TEST_CASE("isBusesLayoutSupported - stereo I/O accepts", "[PluginProcessor]") {
 // prepareToPlay — デフォルト値の適用確認
 // ─────────────────────────────────────────────────────────────────
 
-TEST_CASE("prepareToPlay applies default master gain (0 dB)",
+TEST_CASE("prepareToPlay applies the startup preset's master gain",
           "[PluginProcessor]") {
   BoomBabyAudioProcessor p;
   prepare(p);
-  CHECK_THAT(p.master().getGain(), WithinAbs(0.0f, 0.01f));
+  // sub osc only の Master は -0.2 dB
+  CHECK_THAT(p.master().getGain(), WithinAbs(-0.2f, 0.01f));
 }
 
 TEST_CASE("prepareToPlay sets directMode to passthrough by default",
@@ -339,8 +340,8 @@ TEST_CASE("setStateInformation - round trip restores state",
 
   // バージョンインクリメント（applyRestoredState が呼ばれた証拠）
   CHECK(p2.nonParamStateVersion() == vBefore + 1);
-  // デフォルトのマスターゲインが維持される
-  CHECK_THAT(p2.master().getGain(), WithinAbs(0.0f, 0.01f));
+  // 起動時の音（sub osc only）のマスターゲインが維持される
+  CHECK_THAT(p2.master().getGain(), WithinAbs(-0.2f, 0.01f));
 }
 
 TEST_CASE("setStateInformation - round trip with modified parameter",
@@ -571,6 +572,7 @@ TEST_CASE("setStateInformation - reloads the samples without an editor",
   setStateParam(state, ParamIDs::directMode, 1.0f);
   setStateParam(state, ParamIDs::directMute, 0.0f);
   setStateParam(state, ParamIDs::directGain, 0.0f);
+  setStateParam(state, ParamIDs::masterGain, 0.0f);
   setStateParam(state, ParamIDs::clickMode, 1.0f);
   setStateParam(state, ParamIDs::clickMute, 1.0f);
   setStateParam(state, ParamIDs::subMute, 1.0f);
@@ -611,6 +613,7 @@ TEST_CASE("processBlock - passthrough works with a mono input",
   setStateParam(state, ParamIDs::directMode, 0.0f);
   setStateParam(state, ParamIDs::directMute, 0.0f);
   setStateParam(state, ParamIDs::directGain, 0.0f);
+  setStateParam(state, ParamIDs::masterGain, 0.0f);
   setStateParam(state, ParamIDs::clickMute, 1.0f);
   setStateParam(state, ParamIDs::subMute, 1.0f);
   restoreState(p, state);

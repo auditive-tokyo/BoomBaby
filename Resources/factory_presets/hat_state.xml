@@ -6,7 +6,7 @@
   <PARAM id="click_bpf1_slope" value="0.0"/>
   <PARAM id="click_clip_type" value="0.0"/>
   <PARAM id="click_drive" value="0.0"/>
-  <PARAM id="click_gain" value="-4.000001430511475"/>
+  <PARAM id="click_gain" value="-5.000001430511475"/>
   <PARAM id="click_hpf_freq" value="1440.0"/>
   <PARAM id="click_hpf_q" value="9.0"/>
   <PARAM id="click_hpf_slope" value="1.0"/>
