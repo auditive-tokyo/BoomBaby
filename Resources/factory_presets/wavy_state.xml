@@ -37,7 +37,7 @@
   <PARAM id="direct_pitch" value="0.0"/>
   <PARAM id="direct_solo" value="0.0"/>
   <PARAM id="direct_threshold" value="-23.99999809265137"/>
-  <PARAM id="master_gain" value="-1.341104507446289e-6"/>
+  <PARAM id="master_gain" value="-0.5000013113021851"/>
   <PARAM id="sub_amp" value="100.0"/>
   <PARAM id="sub_freq" value="11300.0"/>
   <PARAM id="sub_gain" value="-4.000001430511475"/>

@@ -11,6 +11,9 @@
 # 証明書（Developer ID Application / Installer）は、キーチェーンから探す。
 # 渡したバンドルは書き換えず、コピーに署名する。
 set -euo pipefail
+# 呼び出し元が umask 077 でも、インストールしたファイルをほかのユーザーが読めるようにする。
+# codesign が作る CodeResources が読めないと、入れた先で署名の検査に失敗する。
+umask 022
 
 fail() { echo "::error::$*" >&2; exit 1; }
 
@@ -60,6 +63,9 @@ make_component() {
   ditto "$1" "$root/$name"
   codesign --force --options runtime --timestamp --sign "$APP_IDENTITY" "$root/$name"
   codesign --verify --strict --deep "$root/$name"
+  local unreadable
+  unreadable=$(find "$root/$name" ! -perm -044)
+  [[ -z "$unreadable" ]] || fail "$name has files that other users cannot read: $unreadable"
   # 同じ ID のプラグインが別の場所にあっても、必ず決めた場所に入れる
   pkgbuild --analyze --root "$root" "$WORK/$2.plist" >/dev/null
   plutil -replace 0.BundleIsRelocatable -bool NO "$WORK/$2.plist"

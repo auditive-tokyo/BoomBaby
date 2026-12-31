@@ -37,7 +37,7 @@
   <PARAM id="direct_pitch" value="0.0"/>
   <PARAM id="direct_solo" value="0.0"/>
   <PARAM id="direct_threshold" value="-23.99999809265137"/>
-  <PARAM id="master_gain" value="-1.341104507446289e-6"/>
+  <PARAM id="master_gain" value="-0.2000013291835785"/>
   <PARAM id="sub_amp" value="98.80000305175781"/>
   <PARAM id="sub_freq" value="11300.0"/>
   <PARAM id="sub_gain" value="-1.341104507446289e-6"/>
@@ -52,6 +52,9 @@
   <PARAM id="sub_tone3" value="25.0"/>
   <PARAM id="sub_tone4" value="25.0"/>
   <PARAM id="sub_wave_shape" value="0.0"/>
+  <PARAM id="click_sample_start"/>
+  <PARAM id="direct_start"/>
+  <PARAM id="sub_phase"/>
   <ENVELOPE name="amp" defaultValue="0.9880000352859497">
     <POINT timeMs="3.200000047683716" value="0.9880000352859497" curve="0.0"/>
     <POINT timeMs="4.0" value="0.3100000023841858" curve="0.0"/>

@@ -1,6 +1,6 @@
 # BoomBaby Project
 
-**Free VST3/AU Plugin!**
+**Free VST3/AU Plugin!** [Download the beta](https://auditive.tokyo/?p=dsp/boombaby)
 
 [![Open Source](https://img.shields.io/badge/Open%20Source-Yes-22c55e)](https://github.com/auditive-tokyo/BoomBaby)
 [![License](https://img.shields.io/badge/License-GPLv3%20or%20Commercial-2563eb)](LICENSE.md)
@@ -92,7 +92,17 @@ For DAW-specific test results and full compatibility details, see [Compatibility
 
 ## Installation
 
-Download the latest release from the [GitHub Releases page](https://github.com/auditive-tokyo/BoomBaby/releases/latest). Installation instructions are included on the release page.
+**[Download BoomBaby (Beta) from auditive.tokyo](https://auditive.tokyo/?p=dsp/boombaby)**
+
+It's free. Enter your email there and the download page opens right away.
+
+1. Close your DAW.
+2. Double-click the `.pkg` and follow the steps. It installs both the AU and the VST3. To install only one, click **Customize**.
+3. Open your DAW.
+
+The installer is signed and notarized by Apple. If you put an earlier version in `~/Library/Audio/Plug-Ins/`, delete that copy so your DAW does not load the old one.
+
+See the [changelog](CHANGELOG.md) for what's new.
 
 ## Background
 
