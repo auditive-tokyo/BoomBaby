@@ -62,7 +62,7 @@
     <POINT timeMs="47.5" value="0.9990000128746033" curve="0.0"/>
     <POINT timeMs="72.5" value="0.7240000367164612" curve="0.0"/>
     <POINT timeMs="130.0" value="0.6669999957084656" curve="-0.1500000059604645"/>
-    <POINT timeMs="242.0" value="0.05400000140070915" curve="0.0"/>
+    <POINT timeMs="242.0" value="0.0" curve="0.0"/>
   </ENVELOPE>
   <ENVELOPE name="freq" defaultValue="11300.0">
     <POINT timeMs="0.0" value="11300.0" curve="0.0"/>
